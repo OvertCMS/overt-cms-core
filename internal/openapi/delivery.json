@@ -1,0 +1,1249 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OvertCMS Delivery API",
+    "version": "1.0.0",
+    "description": "Read-only published content for frontends and templates: entries, singletons, media, site settings, redirects, sitemaps, feeds and AI discovery files. Anonymous by default; when `OVERTCMS_DELIVERY_REQUIRE_API_KEY=true`, every request needs an API key with `delivery:read`.\n\nResponses are CDN-cacheable (`Cache-Control`, `ETag`, `Surrogate-Key`) and honor `If-None-Match`. Draft previews (`X-Preview-Token`) are `private, no-store` and never cached.\n\nSite selection: requests target the instance's default site unless they name another one with the `X-OvertCMS-Site` header or the `?site=` query parameter (header wins). API keys only work for the site they were issued for.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This OvertCMS instance"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Content",
+      "description": "Published entries and singletons."
+    },
+    {
+      "name": "Site",
+      "description": "Site-wide public settings."
+    },
+    {
+      "name": "Discovery",
+      "description": "Sitemaps, feeds, robots.txt and llms.txt."
+    },
+    {
+      "name": "Media",
+      "description": "Media files."
+    },
+    {
+      "name": "Health",
+      "description": "Probes."
+    },
+    {
+      "name": "Meta",
+      "description": "API description."
+    }
+  ],
+  "paths": {
+    "/delivery/v1/{postType}": {
+      "get": {
+        "operationId": "deliveryListEntries",
+        "tags": [
+          "Content"
+        ],
+        "summary": "List published entries",
+        "description": "Cursor-paginated published entries of one post type.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Locale (defaults to the site's default locale).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "description": "Comma-separated top-level fields to return.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "description": "Comma-separated reference fields to expand inline.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "description": "Reference expansion depth (non-negative).",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Comma-separated projections to include.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Sort key, e.g. `-publishedAt`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "parent",
+            "in": "query",
+            "description": "Only children of this parent entry.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tree",
+            "in": "query",
+            "description": "Return nested children trees.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from `nextCursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "description": "Field filters: `filter[field][op]=value` or `filter[field]=value`.",
+            "required": false,
+            "schema": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryListResponse"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/{postType}/{idOrSlug}": {
+      "get": {
+        "operationId": "deliveryGetEntry",
+        "tags": [
+          "Content"
+        ],
+        "summary": "Get a published entry",
+        "description": "Returns the published version, or the draft when a valid `X-Preview-Token` for this entry is sent.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "description": "Entry ID or slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Locale (defaults to the site's default locale).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "description": "Comma-separated top-level fields to return.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "description": "Comma-separated reference fields to expand inline.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "description": "Reference expansion depth (non-negative).",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Comma-separated projections to include.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Preview-Token",
+            "in": "header",
+            "description": "Draft preview token (`pv_...`) for exactly this entry. Returns the draft with `preview: true`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryEntryEnvelope"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/singletons/{slug}": {
+      "get": {
+        "operationId": "deliveryGetSingleton",
+        "tags": [
+          "Content"
+        ],
+        "summary": "Get a published singleton",
+        "description": "Homepage, footer, global settings and other one-of-a-kind documents.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Locale (defaults to the site's default locale).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fields",
+            "in": "query",
+            "description": "Comma-separated top-level fields to return.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "description": "Comma-separated reference fields to expand inline.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "description": "Reference expansion depth (non-negative).",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Comma-separated projections to include.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Preview-Token",
+            "in": "header",
+            "description": "Draft preview token (`pv_...`) for exactly this entry. Returns the draft with `preview: true`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryEntryEnvelope"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/site": {
+      "get": {
+        "operationId": "deliveryGetSite",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Public site info",
+        "description": "Name, base URL and locales of the site this Delivery plane serves.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicSite"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/redirects": {
+      "get": {
+        "operationId": "deliveryListRedirects",
+        "tags": [
+          "Site"
+        ],
+        "summary": "List redirects",
+        "description": "Redirect rules for your frontend or CDN to apply.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirects": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Redirect"
+                      }
+                    }
+                  },
+                  "required": [
+                    "redirects"
+                  ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/visibility": {
+      "get": {
+        "operationId": "deliveryGetVisibility",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Public SEO/AEO settings",
+        "description": "Default OG image, organization JSON-LD, crawler policy and discovery endpoint URLs for page `<head>`s.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicVisibilityPayload"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/sitemap.json": {
+      "get": {
+        "operationId": "deliveryGetSitemapJSON",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Sitemap as JSON",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SitemapItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sitemap.xml": {
+      "get": {
+        "operationId": "deliveryGetSitemapXMLRoot",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "XML sitemap",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/sitemap.xml": {
+      "get": {
+        "operationId": "deliveryGetSitemapXML",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "XML sitemap",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/robots.txt": {
+      "get": {
+        "operationId": "deliveryGetRobotsRoot",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "robots.txt",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/robots.txt": {
+      "get": {
+        "operationId": "deliveryGetRobots",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "robots.txt",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/rss.xml": {
+      "get": {
+        "operationId": "deliveryGetRSSRoot",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Site RSS feed",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/rss+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/rss.xml": {
+      "get": {
+        "operationId": "deliveryGetRSS",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Site RSS feed",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/rss+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/{postType}/rss.xml": {
+      "get": {
+        "operationId": "deliveryGetPostTypeRSS",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Post type RSS feed",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/rss+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/llms.txt": {
+      "get": {
+        "operationId": "deliveryGetLLMsTxt",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "llms.txt site summary",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/llms-full.txt": {
+      "get": {
+        "operationId": "deliveryGetLLMsFullRoot",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Full-text content for LLMs",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/llms-full.txt": {
+      "get": {
+        "operationId": "deliveryGetLLMsFull",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Full-text content for LLMs",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/media/{id}": {
+      "get": {
+        "operationId": "deliveryGetMedia",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Download a media file",
+        "description": "Streams the file with its sniffed MIME type, `nosniff` and a sandboxing CSP.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File bytes",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/octet-stream"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/delivery/v1/openapi.json": {
+      "get": {
+        "operationId": "deliveryOpenAPI",
+        "tags": [
+          "Meta"
+        ],
+        "summary": "This OpenAPI document",
+        "description": "Returns this plane's OpenAPI 3.1 document.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "operationId": "deliveryHealthz",
+        "tags": [
+          "Health"
+        ],
+        "summary": "Liveness probe",
+        "description": "Returns 200 while the process is running.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "deliveryReadyz",
+        "tags": [
+          "Health"
+        ],
+        "summary": "Readiness probe",
+        "description": "Returns 200 when the database and dependencies are reachable, 503 otherwise.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Optional `ocms_...` API key with `delivery:read`."
+      }
+    },
+    "schemas": {
+      "APIError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean",
+            "const": false,
+            "description": "Always false: no part of the request was applied."
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            }
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "retryable",
+          "applied"
+        ]
+      },
+      "DeliveryEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "postType": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "publicUrl": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "projections": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryEntry"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "postType",
+          "locale",
+          "slug",
+          "publicUrl",
+          "updatedAt",
+          "data"
+        ]
+      },
+      "DeliveryEntryEnvelope": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/DeliveryEntry"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Present and true on draft previews."
+          }
+        },
+        "required": [
+          "entry"
+        ]
+      },
+      "DeliveryListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryEntry"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "hasMore"
+        ]
+      },
+      "ErrorEnvelope": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/APIError"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "description": "Canonical error envelope returned by every 4xx/5xx response."
+      },
+      "PublicSite": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "defaultLocale": {
+            "type": "string"
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "baseUrl",
+          "defaultLocale",
+          "locales"
+        ]
+      },
+      "PublicVisibilityPayload": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Public site identity."
+          },
+          "seo": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Public SEO defaults (title template, default OG image, ...)."
+          },
+          "aeo": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Public answer-engine settings."
+          },
+          "jsonLd": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "endpoints": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Public URLs of generated discovery artifacts."
+          }
+        },
+        "required": [
+          "site",
+          "seo",
+          "aeo",
+          "jsonLd",
+          "endpoints"
+        ]
+      },
+      "Redirect": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "fromPath": {
+            "type": "string"
+          },
+          "toPath": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "statusCode": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "fromPath",
+          "toPath",
+          "statusCode",
+          "createdAt"
+        ]
+      },
+      "SitemapItem": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "postType": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "postType",
+          "slug",
+          "updatedAt"
+        ]
+      },
+      "ValidationIssue": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "constraint": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "searchEndpoint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Error. Every 4xx carries `applied: false`, a stable `code`, a message and, for validation failures, field-level `issues[]` echoing each field's label, constraint and instruction.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "SiteHeader": {
+        "name": "X-OvertCMS-Site",
+        "in": "header",
+        "required": false,
+        "description": "Target site slug (defaults to the instance's default site).",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "SiteQuery": {
+        "name": "site",
+        "in": "query",
+        "required": false,
+        "description": "Target site slug; alternative to the X-OvertCMS-Site header.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "security": [
+    {},
+    {
+      "bearerAuth": []
+    }
+  ]
+}

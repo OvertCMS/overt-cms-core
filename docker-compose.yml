@@ -1,0 +1,61 @@
+services:
+  overtcms:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      OVERTCMS_DB_DRIVER: postgres
+      OVERTCMS_DB_DSN: postgres://overtcms@postgres:5432/overtcms?sslmode=disable
+      OVERTCMS_REDIS_URL: redis://valkey:6379/0
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      OVERTCMS_SECRET_KEY: ${OVERTCMS_SECRET_KEY:?Set OVERTCMS_SECRET_KEY in .env}
+      OVERTCMS_SETUP_TOKEN: ${OVERTCMS_SETUP_TOKEN:-}
+      OVERTCMS_PLANES: delivery,agent,admin,worker
+      OVERTCMS_BIND: ":8080"
+      OVERTCMS_LOG_LEVEL: info
+      OVERTCMS_LOG_FORMAT: json
+      OVERTCMS_DEFAULT_SITE_NAME: "Default Site"
+      OVERTCMS_DEFAULT_SITE_SLUG: "default"
+      OVERTCMS_DEFAULT_SITE_TIMEZONE: "UTC"
+    volumes:
+      - media:/data/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: overtcms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: overtcms
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U overtcms -d overtcms"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "--appendonly", "yes"]
+    volumes:
+      - valkeydata:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  media:
+  pgdata:
+  valkeydata:

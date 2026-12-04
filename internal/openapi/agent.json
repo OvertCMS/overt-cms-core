@@ -1,0 +1,5405 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OvertCMS Agent API",
+    "version": "1.0.0",
+    "description": "API for AI agents and automation. Authenticate with a scoped API key (`Authorization: Bearer ocms_...`); cookies and human tokens are rejected. Each key has scopes (`schema:read`, `schema:write`, `site:read`, `site:write`, `entries:read`, `entries:write`, `entries:publish`, `entries:delete`, `media:read`, `media:write`, `media:delete`), optional per-post-type access, IP allowlist, rate limit and daily write caps. Admins can pause all agent writes per site (kill switch → `503 agent_writes_paused`).\n\nWrites accept `Idempotency-Key` and `If-Schema-Fingerprint`. The same operations are available as MCP tools at `POST /mcp`.\n\nSite selection: requests target the instance's default site unless they name another one with the `X-OvertCMS-Site` header or the `?site=` query parameter (header wins). API keys only work for the site they were issued for.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This OvertCMS instance"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Discovery",
+      "description": "Discovery documents and agent prompt."
+    },
+    {
+      "name": "MCP",
+      "description": "Model Context Protocol."
+    },
+    {
+      "name": "Schema",
+      "description": "Post types and components."
+    },
+    {
+      "name": "Site",
+      "description": "Site settings, visibility and redirects."
+    },
+    {
+      "name": "Entries",
+      "description": "Entries, lifecycle, versions and singletons."
+    },
+    {
+      "name": "Media",
+      "description": "Media library."
+    },
+    {
+      "name": "Operations",
+      "description": "Idempotent write receipts."
+    },
+    {
+      "name": "Health",
+      "description": "Probes."
+    },
+    {
+      "name": "Meta",
+      "description": "API description."
+    }
+  ],
+  "paths": {
+    "/.well-known/agent-cms.json": {
+      "get": {
+        "operationId": "agentDiscovery",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Discovery document",
+        "description": "Public manifest of this CMS's agent capabilities and endpoint URLs.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentDiscoveryDocument"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/llms.txt": {
+      "get": {
+        "operationId": "agentLLMsTxt",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Agent-oriented llms.txt",
+        "description": "Markdown summary for LLMs. Requires a Delivery API key when the Delivery plane requires one.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/agent/v1/prompt": {
+      "get": {
+        "operationId": "agentPrompt",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Tailored agent prompt",
+        "description": "Copy-pasteable SKILL.md/system prompt for this key's scopes and the site schema. Markdown by default; JSON with `format=json` or `Accept: application/json`. Requires `schema:read`.",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "description": "`json` for a JSON envelope.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "markdown"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Schema-Fingerprint": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPromptResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/health": {
+      "get": {
+        "operationId": "agentHealth",
+        "tags": [
+          "Discovery"
+        ],
+        "summary": "Authenticated health",
+        "description": "Database status, kill-switch state and schema fingerprint.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentHealthResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/mcp": {
+      "post": {
+        "operationId": "agentMCP",
+        "tags": [
+          "MCP"
+        ],
+        "summary": "MCP Streamable HTTP endpoint",
+        "description": "JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`) exposing 11 tools: cms_get_context, cms_get_post_type_schema, cms_search_reference_options, cms_query_entries, cms_get_entry, cms_create_entry, cms_update_entry, cms_batch_entries, cms_transition_entry, cms_upload_media, cms_manage_schema. Same key auth, scopes, limits and kill switch as the REST API.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ],
+                "properties": {
+                  "jsonrpc": {
+                    "const": "2.0"
+                  },
+                  "id": {},
+                  "method": {
+                    "type": "string"
+                  },
+                  "params": {}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Notification accepted"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/schema": {
+      "get": {
+        "operationId": "agentGetSchema",
+        "tags": [
+          "Schema"
+        ],
+        "summary": "Site schema",
+        "description": "All post types and components (filtered to the key's allowed post types). Requires `schema:read`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteSchemaContract"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/schema/{postTypeSlug}": {
+      "get": {
+        "operationId": "agentGetPostTypeSchema",
+        "tags": [
+          "Schema"
+        ],
+        "summary": "One post type's schema",
+        "description": "Requires `schema:read`.",
+        "parameters": [
+          {
+            "name": "postTypeSlug",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostTypeSchemaContract"
+                }
+              }
+            },
+            "headers": {
+              "X-Schema-Fingerprint": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/schema/components": {
+      "post": {
+        "operationId": "agentCreateComponent",
+        "tags": [
+          "Schema"
+        ],
+        "summary": "Create a component",
+        "description": "Requires `schema:write` and an unrestricted key.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateComponentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/schema/components/{componentSlug}": {
+      "patch": {
+        "operationId": "agentUpdateComponent",
+        "tags": [
+          "Schema"
+        ],
+        "summary": "Update a component",
+        "description": "Requires `schema:write`.",
+        "parameters": [
+          {
+            "name": "componentSlug",
+            "in": "path",
+            "description": "Component slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateComponentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "agentDeleteComponent",
+        "tags": [
+          "Schema"
+        ],
+        "summary": "Delete a component",
+        "description": "Requires `schema:write`.",
+        "parameters": [
+          {
+            "name": "componentSlug",
+            "in": "path",
+            "description": "Component slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedSlug"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/schema/post-types": {
+      "post": {
+        "operationId": "agentCreatePostType",
+        "tags": [
+          "Schema"
+        ],
+        "summary": "Create a post type",
+        "description": "Requires `schema:write`.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePostTypeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostTypeEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/schema/post-types/{postTypeSlug}": {
+      "patch": {
+        "operationId": "agentUpdatePostType",
+        "tags": [
+          "Schema"
+        ],
+        "summary": "Update a post type",
+        "description": "Breaking changes need `confirmBreakingChange: true`. Requires `schema:write`.",
+        "parameters": [
+          {
+            "name": "postTypeSlug",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePostTypeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostTypeUpdateResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "agentDeletePostType",
+        "tags": [
+          "Schema"
+        ],
+        "summary": "Delete a post type",
+        "description": "Requires `schema:write` and `confirmBreakingChange`.",
+        "parameters": [
+          {
+            "name": "postTypeSlug",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirmBreakingChange",
+            "in": "query",
+            "description": "Required to apply a breaking change.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletePostTypeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedSlug"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/site": {
+      "get": {
+        "operationId": "agentGetSite",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Site settings",
+        "description": "Requires `site:read`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "agentUpdateSite",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Update site settings",
+        "description": "Name, base URL, timezone, locales and site instruction. Requires `site:write`.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentUpdateSiteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/visibility": {
+      "get": {
+        "operationId": "agentGetVisibility",
+        "tags": [
+          "Site"
+        ],
+        "summary": "SEO/AEO visibility",
+        "description": "Requires `site:read`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteVisibilityView"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "agentUpdateVisibility",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Update SEO/AEO visibility",
+        "description": "Requires `site:write`.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSiteVisibilityInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteVisibilityView"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/visibility/preview/{artifact}": {
+      "get": {
+        "operationId": "agentPreviewVisibilityArtifact",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Preview a generated file",
+        "description": "Requires `site:read`.",
+        "parameters": [
+          {
+            "name": "artifact",
+            "in": "path",
+            "description": "Generated artifact: robots.txt, sitemap.xml, llms.txt or llms-full.txt.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisibilityPreviewResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/redirects": {
+      "get": {
+        "operationId": "agentListRedirects",
+        "tags": [
+          "Site"
+        ],
+        "summary": "List redirects",
+        "description": "Requires `site:read`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirects": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Redirect"
+                      }
+                    }
+                  },
+                  "required": [
+                    "redirects"
+                  ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "agentCreateRedirect",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Create a redirect",
+        "description": "Requires `site:write`.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertRedirectInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirect": {
+                      "$ref": "#/components/schemas/Redirect"
+                    }
+                  },
+                  "required": [
+                    "redirect"
+                  ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/redirects/{id}": {
+      "delete": {
+        "operationId": "agentDeleteRedirect",
+        "tags": [
+          "Site"
+        ],
+        "summary": "Delete a redirect",
+        "description": "Requires `site:write`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedID"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries": {
+      "get": {
+        "operationId": "agentListEntries",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "List entries",
+        "description": "Cursor-paginated list of entries in any status. Requires scope `entries:read`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Comma-separated statuses (draft, scheduled, published, archived, trashed).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeTrashed",
+            "in": "query",
+            "description": "Include trashed entries.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Locale (defaults to the site's default locale).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Full-text search over display label.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Sort key, e.g. `-updatedAt`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from `nextCursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "description": "Field filters: `filter[field][op]=value` or `filter[field]=value`.",
+            "required": false,
+            "schema": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListEntriesResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "agentCreateEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Create an entry",
+        "description": "Validates against the post type schema, canonicalizes rich HTML and stores the entry (draft by default). Creating as published/scheduled, or with scheduledAt/unpublishAt, additionally requires `entries:publish`. Requires scope `entries:write`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "description": "Validate and normalize only; nothing is stored.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEntryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateEntryResult"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Dry run result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateEntryResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/batch": {
+      "post": {
+        "operationId": "agentBatchEntries",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Batch entry operations",
+        "description": "Up to 50 create/update/publish/schedule/unpublish/archive/trash operations. Each item reports its own result.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchEntriesInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchEntriesResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/fields/{fieldKey}/options": {
+      "get": {
+        "operationId": "agentSearchReferenceOptions",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Search valid values for a reference field",
+        "description": "Returns entries that may be referenced by `fieldKey`. Requires scope `entries:read`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fieldKey",
+            "in": "path",
+            "description": "Reference/select field key.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search text.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "description": "Restrict to one target post type.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchReferenceOptionsResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries/{idOrSlug}": {
+      "get": {
+        "operationId": "agentGetEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Get an entry",
+        "description": "Requires scope `entries:read`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "description": "Entry ID or slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Locale (defaults to the site's default locale).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "agentUpdateEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Update an entry",
+        "description": "Partial update. `null` never deletes unless `X-Null-Semantics: clear` is sent; use `clearFields`. Requires scope `entries:write`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "description": "Entry ID or slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Locale (defaults to the site's default locale).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optimistic concurrency: the entry ETag you last read (alternative to `expectedEtag`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Null-Semantics",
+            "in": "header",
+            "description": "Send `clear` to treat JSON null as 'clear this field'. By default null never deletes; use `clearFields`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "clear"
+              ]
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEntryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateEntryResult"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "agentTrashEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Trash an entry",
+        "description": "Moves the entry to trash. Agents can never force-delete strongly referenced entries or purge. Requires scope `entries:delete`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "description": "Entry ID or slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirmUnpublish",
+            "in": "query",
+            "description": "Required to trash a published entry.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "expectedVersion",
+            "in": "query",
+            "description": "Optimistic concurrency version.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optimistic concurrency: the entry ETag you last read (alternative to `expectedEtag`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashEntryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries/{id}/publish": {
+      "post": {
+        "operationId": "agentPublishEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Publish an entry",
+        "description": "Validates strictly and makes the draft live. Requires scope `entries:publish`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optimistic concurrency: the entry ETag you last read (alternative to `expectedEtag`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishEntryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries/{id}/schedule": {
+      "post": {
+        "operationId": "agentScheduleEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Schedule an entry",
+        "description": "Publishes automatically at `scheduledAt` (at least 30s ahead). Requires scope `entries:publish`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optimistic concurrency: the entry ETag you last read (alternative to `expectedEtag`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleEntryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries/{id}/unpublish": {
+      "post": {
+        "operationId": "agentUnpublishEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Unpublish an entry",
+        "description": "Takes a published entry offline (back to draft). Requires scope `entries:publish`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optimistic concurrency: the entry ETag you last read (alternative to `expectedEtag`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakedownEntryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries/{id}/archive": {
+      "post": {
+        "operationId": "agentArchiveEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Archive an entry",
+        "description": "Retires the entry without deleting it. Requires scope `entries:publish`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optimistic concurrency: the entry ETag you last read (alternative to `expectedEtag`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakedownEntryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries/{id}/restore": {
+      "post": {
+        "operationId": "agentRestoreEntry",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Restore an entry",
+        "description": "Restores a trashed or archived entry to draft. Restoring from trash requires `entries:delete`; from archive `entries:publish`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Locale (defaults to the site's default locale).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optimistic concurrency: the entry ETag you last read (alternative to `expectedEtag`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreEntryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries/{id}/versions": {
+      "get": {
+        "operationId": "agentListEntryVersions",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "List entry versions",
+        "description": "Requires scope `entries:read`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum versions.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EntryVersion"
+                      }
+                    }
+                  },
+                  "required": [
+                    "versions"
+                  ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries/{id}/versions/{from}/diff/{to}": {
+      "get": {
+        "operationId": "agentDiffEntryVersions",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Diff two entry versions",
+        "description": "Returns a structured field-level diff between two stored versions of an entry. Requires scope `entries:read`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID or slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "path",
+            "description": "Source version number.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "to",
+            "in": "path",
+            "description": "Target version number.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "includeValues",
+            "in": "query",
+            "description": "Include before/after values on changed fields (defaults to true).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "diff": {
+                      "$ref": "#/components/schemas/EntryVersionDiff"
+                    }
+                  },
+                  "required": [
+                    "diff"
+                  ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries/{id}/versions/{version}/restore": {
+      "post": {
+        "operationId": "agentRestoreEntryVersion",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Restore an older version",
+        "description": "Copies a previous version's data into the draft. Requires scope `entries:write`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "description": "Version number (positive integer).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Locale (defaults to the site's default locale).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optimistic concurrency: the entry ETag you last read (alternative to `expectedEtag`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreEntryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/collections/{postType}/entries/{id}/preview-token": {
+      "post": {
+        "operationId": "agentCreatePreviewToken",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Create a draft preview token",
+        "description": "Returns a single-entry, expiring `pv_` token. Send it as `X-Preview-Token` to the Delivery API to read the draft. Requires scope `entries:write`.",
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "description": "Post type slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePreviewTokenInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewTokenResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/singletons/{slug}": {
+      "get": {
+        "operationId": "agentGetSingleton",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Get a singleton",
+        "description": "Requires scope `entries:read`.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Locale (defaults to the site's default locale).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "agentUpdateSingleton",
+        "tags": [
+          "Entries"
+        ],
+        "summary": "Update a singleton",
+        "description": "Requires scope `entries:write`.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Locale (defaults to the site's default locale).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Optimistic concurrency: the entry ETag you last read (alternative to `expectedEtag`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Null-Semantics",
+            "in": "header",
+            "description": "Send `clear` to treat JSON null as 'clear this field'. By default null never deletes; use `clearFields`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "clear"
+              ]
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Schema-Fingerprint",
+            "in": "header",
+            "description": "Schema fingerprint the caller last read. Breaking drift since then rejects the write; non-breaking drift adds `schemaWarnings`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEntryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateEntryResult"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Entry ETag for If-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/operations/{idempotencyKey}": {
+      "get": {
+        "operationId": "agentGetOperation",
+        "tags": [
+          "Operations"
+        ],
+        "summary": "Look up a write by Idempotency-Key",
+        "description": "Reports what happened to an earlier write (e.g. after a timeout). Only the calling key's own operations are visible.",
+        "parameters": [
+          {
+            "name": "idempotencyKey",
+            "in": "path",
+            "description": "Idempotency-Key used on the original write.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operation": {
+                      "$ref": "#/components/schemas/Operation"
+                    }
+                  },
+                  "required": [
+                    "operation"
+                  ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/media": {
+      "post": {
+        "operationId": "agentUploadMedia",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Upload or sideload media",
+        "description": "Multipart upload (`file` field), or JSON `{url}` to sideload from a public URL (SSRF-safe). File type is detected from content bytes, never from Content-Type. Requires scope `media:write`.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "contentMediaType": "application/octet-stream",
+                    "description": "File bytes."
+                  },
+                  "alt": {
+                    "type": "string"
+                  },
+                  "caption": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "credit": {
+                    "type": "string"
+                  },
+                  "focalPoint": {
+                    "type": "string",
+                    "description": "JSON `{\"x\":0.5,\"y\":0.5}`."
+                  },
+                  "isEphemeral": {
+                    "type": "string",
+                    "description": "`true` for temporary assets."
+                  },
+                  "expiresAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SideloadMediaInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaAssetEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "get": {
+        "operationId": "agentListMedia",
+        "tags": [
+          "Media"
+        ],
+        "summary": "List media",
+        "description": "Requires scope `media:read`.",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "image, audio, video or file.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Asset status.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search text.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size.",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListMediaResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/media/upload-intent": {
+      "post": {
+        "operationId": "agentCreateUploadIntent",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Start a large upload",
+        "description": "Step 1 of a direct upload: returns a signed upload target. Requires scope `media:write`.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadIntentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadIntentResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/media/{id}/upload": {
+      "put": {
+        "operationId": "agentPutMediaBytes",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Upload file bytes",
+        "description": "Step 2: stream the raw bytes to the signed target (local storage driver). Authenticated by the signed `token`; no API key needed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "description": "Signed upload token from the upload intent.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "application/octet-stream"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/agent/v1/media/{id}/complete": {
+      "post": {
+        "operationId": "agentCompleteUpload",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Finish a large upload",
+        "description": "Step 3: verifies magic bytes, reads dimensions and marks the asset ready. Requires scope `media:write`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaAssetEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/media/{id}": {
+      "get": {
+        "operationId": "agentGetMedia",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Get a media asset",
+        "description": "Requires scope `media:read`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaAssetEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "agentUpdateMedia",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Update media metadata",
+        "description": "Requires scope `media:write`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMediaMetadataInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaAssetEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "agentDeleteMedia",
+        "tags": [
+          "Media"
+        ],
+        "summary": "Delete a media asset",
+        "description": "Refused while the asset is still referenced. Requires scope `media:delete`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Resource ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Makes the write safely retryable; a replay returns the original response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/agent/v1/openapi.json": {
+      "get": {
+        "operationId": "agentOpenAPI",
+        "tags": [
+          "Meta"
+        ],
+        "summary": "This OpenAPI document",
+        "description": "Returns this plane's OpenAPI 3.1 document.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/healthz": {
+      "get": {
+        "operationId": "agentHealthz",
+        "tags": [
+          "Health"
+        ],
+        "summary": "Liveness probe",
+        "description": "Returns 200 while the process is running.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "agentReadyz",
+        "tags": [
+          "Health"
+        ],
+        "summary": "Readiness probe",
+        "description": "Returns 200 when the database and dependencies are reachable, 503 otherwise.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Scoped API key `ocms_...`."
+      }
+    },
+    "schemas": {
+      "APIError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean",
+            "const": false,
+            "description": "Always false: no part of the request was applied."
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            }
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "retryable",
+          "applied"
+        ]
+      },
+      "Actor": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "api_key",
+              "mcp",
+              "system"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name"
+        ]
+      },
+      "AgentDiscoveryDocument": {
+        "type": "object",
+        "properties": {
+          "protocolVersion": {
+            "type": "string"
+          },
+          "cms": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "schemaFingerprint": {
+            "type": "string"
+          },
+          "agentWritesPaused": {
+            "type": "boolean"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/DiscoveryCapability"
+          },
+          "endpoints": {
+            "$ref": "#/components/schemas/DiscoveryEndpoints"
+          }
+        },
+        "required": [
+          "protocolVersion",
+          "cms",
+          "version",
+          "schemaVersion",
+          "schemaFingerprint",
+          "agentWritesPaused",
+          "capabilities",
+          "endpoints"
+        ]
+      },
+      "AgentHealthResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "database": {
+            "type": "string"
+          },
+          "driver": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "agentWritesPaused": {
+            "type": "boolean"
+          },
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "schemaFingerprint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "database",
+          "driver",
+          "version",
+          "agentWritesPaused",
+          "schemaVersion",
+          "schemaFingerprint"
+        ]
+      },
+      "AgentPromptResult": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "schemaFingerprint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "schemaVersion",
+          "schemaFingerprint"
+        ]
+      },
+      "AgentUpdateSiteInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "defaultLocale": {
+            "type": "string"
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "clearFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "clearFields"
+        ]
+      },
+      "BatchEntriesInput": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchEntryItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "BatchEntriesResult": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchItemResult"
+            }
+          }
+        },
+        "required": [
+          "results"
+        ]
+      },
+      "BatchEntryItem": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "expectedVersion": {
+            "type": "integer"
+          },
+          "expectedEtag": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "clearFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bodyPatches": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Targeted rich_html body patch operation."
+              }
+            }
+          },
+          "nullClears": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "scheduledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "unpublishAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clearUnpublishAt": {
+            "type": "boolean"
+          },
+          "confirmUnpublish": {
+            "type": "boolean"
+          },
+          "commitMessage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      },
+      "BatchItemResult": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer"
+          },
+          "op": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "error": {
+            "$ref": "#/components/schemas/APIError"
+          }
+        },
+        "required": [
+          "index",
+          "op"
+        ]
+      },
+      "Component": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "aiWritable": {
+            "type": "boolean"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDefinition"
+            }
+          },
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "schemaFingerprint": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "slug",
+          "label",
+          "instruction",
+          "fields",
+          "schemaVersion",
+          "schemaFingerprint",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ComponentEnvelope": {
+        "type": "object",
+        "properties": {
+          "component": {
+            "$ref": "#/components/schemas/Component"
+          }
+        },
+        "required": [
+          "component"
+        ]
+      },
+      "CreateComponentInput": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "aiWritable": {
+            "type": "boolean"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDefinition"
+            }
+          }
+        },
+        "required": [
+          "slug",
+          "label",
+          "instruction",
+          "fields"
+        ]
+      },
+      "CreateEntryInput": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string"
+          },
+          "translationGroupId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "scheduledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "unpublishAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "commitMessage": {
+            "type": "string"
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "CreateEntryResult": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/Entry"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "normalizedData": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HTMLWarning"
+            }
+          },
+          "schemaWarnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchemaWarning"
+            }
+          },
+          "publicUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "CreatePostTypeInput": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "singularName": {
+            "type": "string"
+          },
+          "pluralName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/PostTypeCapabilities"
+          },
+          "urlTemplate": {
+            "type": "string"
+          },
+          "displayField": {
+            "type": "string"
+          },
+          "slugSourceField": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDefinition"
+            }
+          }
+        },
+        "required": [
+          "slug",
+          "singularName",
+          "pluralName",
+          "kind",
+          "instruction",
+          "urlTemplate",
+          "displayField",
+          "slugSourceField",
+          "fields"
+        ]
+      },
+      "CreatePreviewTokenInput": {
+        "type": "object",
+        "properties": {
+          "ttlSeconds": {
+            "type": "integer"
+          },
+          "locale": {
+            "type": "string"
+          }
+        }
+      },
+      "DeletePostTypeInput": {
+        "type": "object",
+        "properties": {
+          "confirmBreakingChange": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirmBreakingChange"
+        ]
+      },
+      "DeletedID": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "const": true
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deleted",
+          "id"
+        ]
+      },
+      "DeletedSlug": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "const": true
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deleted",
+          "slug"
+        ]
+      },
+      "DiscoveryCapability": {
+        "type": "object",
+        "properties": {
+          "discovery": {
+            "type": "boolean"
+          },
+          "mcp": {
+            "type": "boolean"
+          },
+          "batch": {
+            "type": "boolean"
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "discovery",
+          "mcp",
+          "batch",
+          "dryRun"
+        ]
+      },
+      "DiscoveryEndpoints": {
+        "type": "object",
+        "properties": {
+          "discovery": {
+            "type": "string"
+          },
+          "llmsTxt": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "mcp": {
+            "type": "string"
+          },
+          "health": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "site": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "redirects": {
+            "type": "string"
+          },
+          "collections": {
+            "type": "string"
+          },
+          "singletons": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "string"
+          },
+          "media": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "discovery",
+          "llmsTxt",
+          "prompt",
+          "mcp",
+          "health",
+          "schema",
+          "site",
+          "visibility",
+          "redirects",
+          "collections",
+          "singletons",
+          "operations",
+          "media"
+        ]
+      },
+      "Entry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "postTypeId": {
+            "type": "string"
+          },
+          "postTypeSlug": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "translationGroupId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "lastPublishedSlug": {
+            "type": "string"
+          },
+          "draftSlug": {
+            "type": "string"
+          },
+          "publicUrl": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "schemaVersionAtWrite": {
+            "type": "integer"
+          },
+          "draftData": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "publishedData": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "displayLabel": {
+            "type": "string"
+          },
+          "labelKey": {
+            "type": "string"
+          },
+          "searchKey": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "publishedUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scheduledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "unpublishAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "trashedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "updatedBy": {
+            "$ref": "#/components/schemas/Actor"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "postTypeId",
+          "postTypeSlug",
+          "locale",
+          "status",
+          "slug",
+          "publicUrl",
+          "version",
+          "etag",
+          "schemaVersionAtWrite",
+          "draftData",
+          "displayLabel",
+          "labelKey",
+          "searchKey",
+          "createdAt",
+          "updatedAt",
+          "createdBy",
+          "updatedBy"
+        ]
+      },
+      "EntryEnvelope": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/Entry"
+          }
+        },
+        "required": [
+          "entry"
+        ]
+      },
+      "EntryVersionDiff": {
+        "type": "object",
+        "properties": {
+          "entryId": { "type": "string" },
+          "postType": { "type": "string" },
+          "fromVersion": { "type": "integer" },
+          "toVersion": { "type": "integer" },
+          "fromStatus": { "type": "string" },
+          "toStatus": { "type": "string" },
+          "statusChanged": { "type": "boolean" },
+          "fromCreatedAt": { "type": "string", "format": "date-time" },
+          "toCreatedAt": { "type": "string", "format": "date-time" },
+          "fromActor": { "$ref": "#/components/schemas/Actor" },
+          "toActor": { "$ref": "#/components/schemas/Actor" },
+          "changed": { "type": "boolean" },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "added": { "type": "integer" },
+              "removed": { "type": "integer" },
+              "modified": { "type": "integer" },
+              "unchanged": { "type": "integer" }
+            },
+            "required": ["added", "removed", "modified", "unchanged"]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": { "type": "string" },
+                "label": { "type": "string" },
+                "fieldType": { "type": "string" },
+                "change": { "type": "string", "enum": ["added", "removed", "modified"] },
+                "before": {},
+                "after": {},
+                "richHtmlDiff": {
+                  "type": "object",
+                  "properties": {
+                    "beforeWordCount": { "type": "integer" },
+                    "afterWordCount": { "type": "integer" },
+                    "wordDelta": { "type": "integer" },
+                    "beforeByteLen": { "type": "integer" },
+                    "afterByteLen": { "type": "integer" },
+                    "addedBlocks": { "type": "array", "items": { "type": "string" } },
+                    "removedBlocks": { "type": "array", "items": { "type": "string" } }
+                  }
+                }
+              },
+              "required": ["field", "change"]
+            }
+          }
+        },
+        "required": ["entryId", "postType", "fromVersion", "toVersion", "changed", "summary", "fields"]
+      },
+      "EntryVersion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "dataSnapshot": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "diffSummary": {
+            "type": "string"
+          },
+          "commitMessage": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "entryId",
+          "siteId",
+          "version",
+          "status",
+          "dataSnapshot",
+          "actor",
+          "createdAt"
+        ]
+      },
+      "ErrorEnvelope": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/APIError"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "description": "Canonical error envelope returned by every 4xx/5xx response."
+      },
+      "FieldDefinition": {
+        "type": "object",
+        "properties": {
+          "fieldId": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "text",
+              "slug",
+              "rich_html",
+              "number",
+              "boolean",
+              "date",
+              "datetime",
+              "time",
+              "url",
+              "select",
+              "reference",
+              "image",
+              "audio",
+              "video",
+              "file",
+              "object",
+              "list",
+              "json"
+            ]
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "requiredOn": {
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "aiWritable": {
+            "type": "boolean"
+          },
+          "filterable": {
+            "type": "boolean"
+          },
+          "sortable": {
+            "type": "boolean"
+          },
+          "unique": {
+            "type": "boolean"
+          },
+          "localized": {
+            "type": "boolean"
+          },
+          "deprecated": {
+            "type": "boolean"
+          },
+          "replacedBy": {
+            "type": "string"
+          },
+          "defaultValue": {},
+          "constraints": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Type-specific constraints (min/max, maxLength, options, targets, allowedTags, ...)."
+          },
+          "ui": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Admin UI rendering hints."
+          },
+          "searchEndpoint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldId",
+          "key",
+          "label",
+          "type",
+          "required",
+          "requiredOn",
+          "readOnly",
+          "filterable",
+          "sortable",
+          "unique",
+          "localized",
+          "deprecated"
+        ]
+      },
+      "FocalPoint": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ]
+      },
+      "HTMLWarning": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "attr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "ListEntriesResult": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entries",
+          "hasMore"
+        ]
+      },
+      "ListMediaResult": {
+        "type": "object",
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaAsset"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "assets",
+          "hasMore"
+        ]
+      },
+      "MediaAsset": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "extension": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "byteSize": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "durationMs": {
+            "type": "integer"
+          },
+          "focalPoint": {
+            "$ref": "#/components/schemas/FocalPoint"
+          },
+          "storageKey": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "defaultAlt": {
+            "type": "string"
+          },
+          "defaultCaption": {
+            "type": "string"
+          },
+          "defaultTitle": {
+            "type": "string"
+          },
+          "credit": {
+            "type": "string"
+          },
+          "isEphemeral": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "kind",
+          "mimeType",
+          "extension",
+          "filename",
+          "byteSize",
+          "storageKey",
+          "url",
+          "status",
+          "isEphemeral",
+          "createdBy",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "MediaAssetEnvelope": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/MediaAsset"
+          }
+        },
+        "required": [
+          "asset"
+        ]
+      },
+      "Operation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "requestHash": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "responseStatus": {
+            "type": "integer"
+          },
+          "responseBody": {},
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "idempotencyKey",
+          "method",
+          "path",
+          "requestHash",
+          "status",
+          "responseStatus",
+          "createdAt",
+          "expiresAt"
+        ]
+      },
+      "PostType": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "singularName": {
+            "type": "string"
+          },
+          "pluralName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/PostTypeCapabilities"
+          },
+          "urlTemplate": {
+            "type": "string"
+          },
+          "displayField": {
+            "type": "string"
+          },
+          "slugSourceField": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDefinition"
+            }
+          },
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "schemaFingerprint": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "slug",
+          "singularName",
+          "pluralName",
+          "kind",
+          "instruction",
+          "capabilities",
+          "urlTemplate",
+          "displayField",
+          "slugSourceField",
+          "fields",
+          "schemaVersion",
+          "schemaFingerprint",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "PostTypeCapabilities": {
+        "type": "object",
+        "properties": {
+          "draft": {
+            "type": "boolean"
+          },
+          "publish": {
+            "type": "boolean"
+          },
+          "schedule": {
+            "type": "boolean"
+          },
+          "delete": {
+            "type": "boolean"
+          },
+          "localize": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "draft",
+          "publish",
+          "schedule",
+          "delete",
+          "localize"
+        ]
+      },
+      "PostTypeEnvelope": {
+        "type": "object",
+        "properties": {
+          "postType": {
+            "$ref": "#/components/schemas/PostType"
+          }
+        },
+        "required": [
+          "postType"
+        ]
+      },
+      "PostTypeSchemaContract": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Site name, locales and site-level instruction."
+          },
+          "postType": {
+            "$ref": "#/components/schemas/PostType"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Component"
+            }
+          },
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "schemaFingerprint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "site",
+          "postType",
+          "components",
+          "schemaVersion",
+          "schemaFingerprint"
+        ]
+      },
+      "PostTypeUpdateResult": {
+        "type": "object",
+        "properties": {
+          "postType": {
+            "$ref": "#/components/schemas/PostType"
+          },
+          "drift": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Classified schema drift."
+          }
+        },
+        "required": [
+          "postType"
+        ]
+      },
+      "PreviewTokenResult": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "token",
+          "entryId",
+          "expiresAt"
+        ]
+      },
+      "PublishEntryInput": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer"
+          },
+          "expectedEtag": {
+            "type": "string"
+          },
+          "unpublishAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clearUnpublishAt": {
+            "type": "boolean"
+          },
+          "commitMessage": {
+            "type": "string"
+          }
+        }
+      },
+      "Redirect": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "fromPath": {
+            "type": "string"
+          },
+          "toPath": {
+            "type": "string"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "statusCode": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "fromPath",
+          "toPath",
+          "statusCode",
+          "createdAt"
+        ]
+      },
+      "ReferenceOption": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "postType": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "displayLabel": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "postType",
+          "slug",
+          "displayLabel",
+          "status"
+        ]
+      },
+      "RestoreEntryInput": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer"
+          },
+          "expectedEtag": {
+            "type": "string"
+          },
+          "commitMessage": {
+            "type": "string"
+          }
+        }
+      },
+      "ScheduleEntryInput": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer"
+          },
+          "expectedEtag": {
+            "type": "string"
+          },
+          "scheduledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "unpublishAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "commitMessage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheduledAt"
+        ]
+      },
+      "SchemaWarning": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "expectedFingerprint": {
+            "type": "string"
+          },
+          "currentFingerprint": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "One classified schema change."
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "expectedFingerprint",
+          "currentFingerprint"
+        ]
+      },
+      "SearchReferenceOptionsResult": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferenceOption"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "totalEligible": {
+            "type": "integer"
+          },
+          "suggestedOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferenceOption"
+            }
+          }
+        },
+        "required": [
+          "field",
+          "targets",
+          "items",
+          "hasMore",
+          "totalEligible"
+        ]
+      },
+      "SideloadMediaInput": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "alt": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "credit": {
+            "type": "string"
+          },
+          "focalPoint": {
+            "$ref": "#/components/schemas/FocalPoint"
+          },
+          "isEphemeral": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "Site": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "defaultLocale": {
+            "type": "string"
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "SEO, AEO and per-AI-model visibility settings."
+          },
+          "agentWritesPaused": {
+            "type": "boolean"
+          },
+          "metadataVersion": {
+            "type": "integer"
+          },
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "schemaFingerprint": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "slug",
+          "name",
+          "baseUrl",
+          "timezone",
+          "defaultLocale",
+          "locales",
+          "instruction",
+          "visibility",
+          "agentWritesPaused",
+          "schemaVersion",
+          "schemaFingerprint",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "SiteEnvelope": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "$ref": "#/components/schemas/Site"
+          }
+        },
+        "required": [
+          "site"
+        ]
+      },
+      "SiteSchemaContract": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Site name, locales and site-level instruction."
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Component"
+            }
+          },
+          "postTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostType"
+            }
+          },
+          "instructionCoverage": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "How many schema items carry an instruction."
+          },
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "schemaFingerprint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "site",
+          "components",
+          "postTypes",
+          "instructionCoverage",
+          "schemaVersion",
+          "schemaFingerprint"
+        ]
+      },
+      "SiteVisibilityView": {
+        "type": "object",
+        "properties": {
+          "siteSlug": {
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "SEO, AEO and per-AI-model visibility settings."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "Per-AI-model visibility summary."
+            }
+          },
+          "crawlers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "Known AI crawler and its effective access."
+            }
+          },
+          "endpoints": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Public URLs of generated discovery artifacts."
+          },
+          "redirectsCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "siteSlug",
+          "siteName",
+          "baseUrl",
+          "visibility",
+          "models",
+          "crawlers",
+          "endpoints",
+          "redirectsCount"
+        ]
+      },
+      "TakedownEntryInput": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer"
+          },
+          "expectedEtag": {
+            "type": "string"
+          },
+          "confirmUnpublish": {
+            "type": "boolean"
+          },
+          "commitMessage": {
+            "type": "string"
+          }
+        }
+      },
+      "TrashEntryInput": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer"
+          },
+          "expectedEtag": {
+            "type": "string"
+          },
+          "confirmUnpublish": {
+            "type": "boolean"
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "commitMessage": {
+            "type": "string"
+          }
+        }
+      },
+      "UpdateComponentInput": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "aiWritable": {
+            "type": "boolean"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDefinition"
+            }
+          },
+          "clearFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "confirmBreakingChange": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "clearFields",
+          "confirmBreakingChange"
+        ]
+      },
+      "UpdateEntryInput": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer"
+          },
+          "expectedEtag": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "clearFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bodyPatches": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Targeted rich_html body patch operation."
+              }
+            }
+          },
+          "unpublishAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clearUnpublishAt": {
+            "type": "boolean"
+          },
+          "commitMessage": {
+            "type": "string"
+          }
+        }
+      },
+      "UpdateEntryResult": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "boolean"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/Entry"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HTMLWarning"
+            }
+          },
+          "schemaWarnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchemaWarning"
+            }
+          }
+        },
+        "required": [
+          "changed"
+        ]
+      },
+      "UpdateMediaMetadataInput": {
+        "type": "object",
+        "properties": {
+          "defaultAlt": {
+            "type": "string"
+          },
+          "defaultCaption": {
+            "type": "string"
+          },
+          "defaultTitle": {
+            "type": "string"
+          },
+          "credit": {
+            "type": "string"
+          },
+          "focalPoint": {
+            "$ref": "#/components/schemas/FocalPoint"
+          },
+          "clearFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UpdatePostTypeInput": {
+        "type": "object",
+        "properties": {
+          "singularName": {
+            "type": "string"
+          },
+          "pluralName": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/PostTypeCapabilities"
+          },
+          "urlTemplate": {
+            "type": "string"
+          },
+          "displayField": {
+            "type": "string"
+          },
+          "slugSourceField": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDefinition"
+            }
+          },
+          "clearFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "confirmBreakingChange": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "clearFields",
+          "confirmBreakingChange"
+        ]
+      },
+      "UpdateSiteVisibilityInput": {
+        "type": "object",
+        "properties": {
+          "seo": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "SEO settings."
+          },
+          "aeo": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Answer-engine (AEO) settings."
+          },
+          "models": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "Per-AI-model access settings."
+            }
+          }
+        }
+      },
+      "UploadIntentInput": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "byteSize": {
+            "type": "integer"
+          },
+          "alt": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "credit": {
+            "type": "string"
+          },
+          "focalPoint": {
+            "$ref": "#/components/schemas/FocalPoint"
+          },
+          "isEphemeral": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "filename",
+          "contentType",
+          "byteSize"
+        ]
+      },
+      "UploadIntentResult": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/MediaAsset"
+          },
+          "upload": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Upload target: method, url, headers and expiry."
+          }
+        }
+      },
+      "UpsertRedirectInput": {
+        "type": "object",
+        "properties": {
+          "fromPath": {
+            "type": "string"
+          },
+          "toPath": {
+            "type": "string"
+          },
+          "statusCode": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fromPath",
+          "toPath"
+        ]
+      },
+      "ValidationIssue": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "constraint": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "searchEndpoint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "VisibilityPreviewResult": {
+        "type": "object",
+        "properties": {
+          "artifact": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "content": {
+            "type": "string"
+          },
+          "etag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifact",
+          "contentType",
+          "enabled",
+          "content",
+          "etag"
+        ]
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Error. Every 4xx carries `applied: false`, a stable `code`, a message and, for validation failures, field-level `issues[]` echoing each field's label, constraint and instruction.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "SiteHeader": {
+        "name": "X-OvertCMS-Site",
+        "in": "header",
+        "required": false,
+        "description": "Target site slug (defaults to the instance's default site).",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "SiteQuery": {
+        "name": "site",
+        "in": "query",
+        "required": false,
+        "description": "Target site slug; alternative to the X-OvertCMS-Site header.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ]
+}

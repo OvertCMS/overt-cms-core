@@ -1,0 +1,28 @@
+# Binaries & build artifacts
+/bin/
+/dist/
+/overtcms
+*.exe
+*.test
+*.out
+coverage.html
+
+# Local data & SQLite DBs
+/.data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# OS & editors
+.DS_Store
+.idea/
+.vscode/
+*.swp

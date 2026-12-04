@@ -1,0 +1,104 @@
+<p align="left">
+  <a href="https://overtcms.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/logo-wordmark-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="./.github/assets/logo-wordmark-light.svg" />
+      <img src="./.github/assets/logo-wordmark-light.svg" alt="OvertCMS" width="240" />
+    </picture>
+  </a>
+</p>
+
+# OvertCMS™ Core (`overt-cms-core`)
+
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+[![Go](https://img.shields.io/badge/Go-Pure_Go_(CGO__ENABLED%3D0)-00ADD8?logo=go&logoColor=white)](./go.mod)
+[![Docs](https://img.shields.io/badge/Docs-docs.overtcms.com-18181B)](https://docs.overtcms.com)
+[![Follow on X](https://img.shields.io/badge/X-%40overtcms-000000?logo=x&logoColor=white)](https://x.com/overtcms)
+
+An open-source, pure-Go, headless-first CMS built for the agentic era and designed to scale cleanly from a single SQLite binary to multi-region PostgreSQL + Redis + CDN deployments.
+
+**[Website](https://overtcms.com)** · **[Documentation](https://docs.overtcms.com)** · **[X (@overtcms)](https://x.com/overtcms)** · **[Releases](../../releases)** · **[Container Packages](../../pkgs/container/overt-cms-core)** · **[Contributing](./CONTRIBUTING.md)**
+
+## Core Design Principles
+- **Headless-First, Lego-Composable:** Standalone core engine (`overt-cms-core`); attachable Admin GUIs and Frontend Templates plug cleanly on top via documented APIs.
+- **3 Isolated Planes Over 1 Engine:**
+  - **Delivery Plane** (`/delivery/v1/...`) — Stateless, read-only published content for custom frontends & templates.
+  - **Agent Plane** (`/agent/v1/...`, `/mcp`, `/.well-known/agent-cms.json`, `/llms.txt`) — Scoped API keys + native Streamable HTTP MCP for AI agents.
+  - **Admin Plane** (`/admin-api/v1/...`) — Human auth, 2FA/Passkeys, OIDC SSO, 5-role RBAC, audit logs, and authoring for attachable Admin GUIs.
+- **Instruction-First Schemas:** Native `instruction` metadata on Sites, Post Types, Reusable Components, Fields, and Select Options.
+- **Canonical Semantic HTML5 + `<cms-block>`:** Clean HTML5 prose with schema-validated inline custom components—no Portable Text or Gutenberg comment lock-in.
+
+## Quickstart
+
+```bash
+# Single-port local mode (SQLite + local media)
+# Set OVERTCMS_SECRET_KEY to a persistent secret and OVERTCMS_SETUP_TOKEN to
+# a separate first-boot secret. Generate each with openssl rand -hex 32.
+OVERTCMS_DB_DRIVER=sqlite \
+OVERTCMS_DB_DSN=./.data/overtcms.db \
+OVERTCMS_MEDIA_LOCAL_DIR=./.data/media \
+OVERTCMS_SETUP_TOKEN="$OVERTCMS_SETUP_TOKEN" \
+OVERTCMS_SECRET_KEY="$OVERTCMS_SECRET_KEY" \
+OVERTCMS_COOKIE_SECURE=false \
+OVERTCMS_BIND=127.0.0.1:8080 \
+  go run ./cmd/overtcms serve
+```
+
+For PostgreSQL with Docker Compose, save a deployment-specific `POSTGRES_PASSWORD` and `OVERTCMS_SECRET_KEY` in the project's gitignored `.env` file. Generate each value separately with `openssl rand -hex 32` and keep them across restarts. Then run `docker compose up`. For an existing PostgreSQL volume, use its current database password or rotate the database role password before changing this setting.
+
+Compose stores uploads in the named `media` volume. When upgrading an existing container without a media mount, copy its `/data/media` files into the volume before recreating the service.
+
+Before first boot, set `OVERTCMS_SETUP_TOKEN` to a separate random secret of at least 32 bytes (for Compose, put it in `.env`). Claim the instance by posting JSON with `email`, `password`, and `setupToken` to `/admin-api/v1/auth/setup` over localhost or HTTPS. The credential works only until the first owner is created. Remove it from the environment afterward. Existing installations with an owner can leave it unset.
+
+## CLI: Schema Sync, TypeScript Codegen & Portability
+
+`overtcms` ships as a single pure-Go binary with built-in GitOps and operator workflows:
+
+```bash
+# Pull, diff, and apply declarative schemas against a remote server (or local DB)
+overtcms schema pull --url https://cms.example.com --api-key "$OVERTCMS_API_KEY" --out schema.json
+overtcms schema diff --url https://cms.example.com --api-key "$OVERTCMS_API_KEY" --file schema.json --exit-code
+overtcms schema apply --url https://cms.example.com --api-key "$OVERTCMS_API_KEY" --file schema.json --dry-run
+
+# Generate strict TypeScript types (with --check for CI drift gates)
+overtcms codegen --lang ts --url https://cms.example.com --api-key "$OVERTCMS_API_KEY" --out src/cms.d.ts
+overtcms codegen --lang ts --from-file schema.json --out src/cms.d.ts --check
+
+# Rebuild field & embedded-block indexes, export/import NDJSON archives, rotate secrets
+overtcms reindex --site default
+overtcms export --site default --out site.ndjson
+overtcms import --site default --in site.ndjson --dry-run
+```
+
+CLI and Admin API exports support up to 64 MiB and 100,000 NDJSON records per archive, including metadata. Export reports an error if the site exceeds either restore limit. For CLI output to a file, `overtcms export --out site.ndjson` replaces the destination only after a successful export.
+
+Schema mutations support optimistic concurrency via `If-Schema-Fingerprint` and strict `If-Schema-Fingerprint-Mode: exact` enforcement (preventing concurrent capability gains from being overwritten during GitOps applies or MCP updates), with durable resumable background reindexing for large content collections.
+
+## API Reference
+
+Each plane serves its own OpenAPI 3.1 document:
+
+| Plane | Spec URL | Source |
+|---|---|---|
+| Delivery | `/delivery/v1/openapi.json` | [`internal/openapi/delivery.json`](./internal/openapi/delivery.json) |
+| Agent | `/agent/v1/openapi.json` | [`internal/openapi/agent.json`](./internal/openapi/agent.json) |
+| Admin | `/admin-api/v1/openapi.json` | [`internal/openapi/admin.json`](./internal/openapi/admin.json) |
+
+Open them in Swagger Editor, Scalar, Redoc, Postman or Insomnia, or generate typed clients from them. The specs are maintained by hand; `go test ./internal/openapi/` fails if any plane gains, loses or renames a route without the matching spec change.
+
+## Releases & Container Packages
+
+Pre-built pure-Go binaries (`linux`, `darwin`, `windows` for `amd64` and `arm64`) with SHA-256 checksums are published on [GitHub Releases](../../releases) whenever a `v*` version tag is pushed.
+
+Multi-arch distroless container images (`linux/amd64`, `linux/arm64`) are published to GitHub Container Registry:
+
+```bash
+docker pull ghcr.io/overtcms/overt-cms-core:latest
+```
+
+## License & Governance
+
+- **License:** [Apache License 2.0](./LICENSE) (see also [NOTICE](./NOTICE))
+- **Trademarks:** OvertCMS™ brand usage is governed by [TRADEMARK.md](./TRADEMARK.md)
+- **Security:** Report vulnerabilities privately per [SECURITY.md](./SECURITY.md)
+- **Contributing:** See [CONTRIBUTING.md](./CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)

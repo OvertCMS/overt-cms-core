@@ -1,0 +1,57 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in OvertCMS Core.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! For security vulnerabilities, please follow [SECURITY.md](https://github.com/OvertCMS/overt-cms-core/blob/main/SECURITY.md) instead of opening a public issue.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      description: Clear and concise summary of what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      description: Exact commands, API requests, or minimal schema/entry payload to reproduce.
+      placeholder: |
+        1. Start overtcms with ...
+        2. Send request ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+      description: What you expected to happen and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OvertCMS Version
+      description: Output of `overtcms version` or commit SHA.
+      placeholder: "v0.1.0 (go1.27.4, linux/amd64)"
+    validations:
+      required: true
+  - type: dropdown
+    id: db_driver
+    attributes:
+      label: Database Driver
+      options:
+        - SQLite
+        - PostgreSQL
+        - Both / Not applicable
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Error Envelopes
+      description: Paste any relevant sanitized JSON error envelopes or server logs (remove secrets/tokens).
+      render: text
