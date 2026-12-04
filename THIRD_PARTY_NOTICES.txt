@@ -60,7 +60,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Module: github.com/coreos/go-oidc/v3 v3.14.1
+Module: github.com/coreos/go-oidc/v3 v3.21.0
 ==============================================================================
 --- NOTICE ---
 CoreOS Project
@@ -271,32 +271,6 @@ Apache License
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
-
-==============================================================================
-Module: github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f
-==============================================================================
---- LICENSE ---
-The MIT License (MIT)
-
-Copyright (c) 2017-2020 Damian Gryski <damian@gryski.com>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 
 ==============================================================================
 Module: github.com/dustin/go-humanize v1.0.1
@@ -662,7 +636,7 @@ WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWIS
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-Module: github.com/golang-jwt/jwt/v5 v5.3.0
+Module: github.com/golang-jwt/jwt/v5 v5.4.0
 ==============================================================================
 --- LICENSE ---
 Copyright (c) 2012 Dave Grijalva
@@ -1150,7 +1124,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Module: github.com/prometheus/client_golang v1.22.0
+Module: github.com/prometheus/client_golang v1.25.0
 ==============================================================================
 --- NOTICE ---
 Prometheus instrumentation library for Go applications
@@ -1376,7 +1350,7 @@ Apache License
    limitations under the License.
 
 ==============================================================================
-Module: github.com/prometheus/client_model v0.6.1
+Module: github.com/prometheus/client_model v0.6.3
 ==============================================================================
 --- NOTICE ---
 Data model artifacts for Prometheus.
@@ -1589,7 +1563,7 @@ Apache License
    limitations under the License.
 
 ==============================================================================
-Module: github.com/prometheus/common v0.62.0
+Module: github.com/prometheus/common v0.72.0
 ==============================================================================
 --- NOTICE ---
 Common libraries shared by Prometheus Go components.
@@ -1802,7 +1776,7 @@ Apache License
    limitations under the License.
 
 ==============================================================================
-Module: github.com/prometheus/procfs v0.15.1
+Module: github.com/prometheus/procfs v0.22.0
 ==============================================================================
 --- NOTICE ---
 procfs provides functions to retrieve system, kernel and process
@@ -2017,7 +1991,7 @@ Apache License
    limitations under the License.
 
 ==============================================================================
-Module: github.com/redis/go-redis/v9 v9.11.0
+Module: github.com/redis/go-redis/v9 v9.24.1
 ==============================================================================
 --- LICENSE ---
 Copyright (c) 2013 The github.com/redis/go-redis Authors.
@@ -2129,6 +2103,30 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+==============================================================================
+Module: go.uber.org/atomic v1.12.0
+==============================================================================
+--- LICENSE.txt ---
+Copyright (c) 2016 Uber Technologies, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ==============================================================================
 Module: golang.org/x/crypto v0.59.0
@@ -2323,7 +2321,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-Module: google.golang.org/protobuf v1.36.5
+Module: google.golang.org/protobuf v1.36.12
 ==============================================================================
 --- LICENSE ---
 Copyright (c) 2018 The Go Authors. All rights reserved.

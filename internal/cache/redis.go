@@ -253,7 +253,11 @@ func (c *RedisClient) Ping(ctx context.Context) error {
 	if c == nil || c.client == nil {
 		return ErrRedisClosed
 	}
-	return c.client.Ping(ctx).Err()
+	err := c.client.Ping(ctx).Err()
+	if err != nil && ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
+		return fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
+	return err
 }
 
 // Close closes the underlying Redis client pool. It is safe to call multiple times.
