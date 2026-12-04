@@ -1,23 +1,32 @@
-<p align="left">
+<div align="center">
   <a href="https://overtcms.com">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/logo-wordmark-dark.svg" />
       <source media="(prefers-color-scheme: light)" srcset="./.github/assets/logo-wordmark-light.svg" />
-      <img src="./.github/assets/logo-wordmark-light.svg" alt="OvertCMS" width="240" />
+      <img src="./.github/assets/logo-wordmark-light.svg" alt="OvertCMS" width="280" />
     </picture>
   </a>
-</p>
 
-# OvertCMS™ Core (`overt-cms-core`)
+  <h1>OvertCMS™ Core</h1>
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
-[![Go](https://img.shields.io/badge/Go-Pure_Go_(CGO__ENABLED%3D0)-00ADD8?logo=go&logoColor=white)](./go.mod)
-[![Docs](https://img.shields.io/badge/Docs-docs.overtcms.com-18181B)](https://docs.overtcms.com)
-[![Follow on X](https://img.shields.io/badge/X-%40overtcms-000000?logo=x&logoColor=white)](https://x.com/overtcms)
+  <p>An open-source, pure-Go, headless-first CMS built for the agentic era—designed to scale cleanly from a single SQLite binary to multi-region PostgreSQL + Redis + CDN deployments.</p>
 
-An open-source, pure-Go, headless-first CMS built for the agentic era and designed to scale cleanly from a single SQLite binary to multi-region PostgreSQL + Redis + CDN deployments.
+  <p>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0" /></a>
+    <a href="./go.mod"><img src="https://img.shields.io/badge/Go-Pure_Go_(CGO__ENABLED%3D0)-00ADD8?logo=go&logoColor=white" alt="Pure Go (CGO_ENABLED=0)" /></a>
+    <a href="https://docs.overtcms.com"><img src="https://img.shields.io/badge/Docs-docs.overtcms.com-18181B" alt="Documentation" /></a>
+    <a href="https://x.com/overtcms"><img src="https://img.shields.io/badge/X-%40overtcms-000000?logo=x&logoColor=white" alt="Follow @overtcms on X" /></a>
+  </p>
 
-**[Website](https://overtcms.com)** · **[Documentation](https://docs.overtcms.com)** · **[X (@overtcms)](https://x.com/overtcms)** · **[Releases](../../releases)** · **[Container Packages](../../pkgs/container/overt-cms-core)** · **[Contributing](./CONTRIBUTING.md)**
+  <p>
+    <a href="https://overtcms.com"><strong>Website</strong></a> ·
+    <a href="https://docs.overtcms.com"><strong>Documentation</strong></a> ·
+    <a href="https://x.com/overtcms"><strong>X (@overtcms)</strong></a> ·
+    <a href="https://github.com/OvertCMS/overt-cms-core/releases"><strong>Releases</strong></a> ·
+    <a href="https://github.com/OvertCMS/overt-cms-core/pkgs/container/overt-cms-core"><strong>Container Packages</strong></a> ·
+    <a href="./CONTRIBUTING.md"><strong>Contributing</strong></a>
+  </p>
+</div>
 
 ## Core Design Principles
 - **Headless-First, Lego-Composable:** Standalone core engine (`overt-cms-core`); attachable Admin GUIs and Frontend Templates plug cleanly on top via documented APIs.
@@ -88,9 +97,9 @@ Open them in Swagger Editor, Scalar, Redoc, Postman or Insomnia, or generate typ
 
 ## Releases & Container Packages
 
-Pre-built pure-Go binaries (`linux`, `darwin`, `windows` for `amd64` and `arm64`) with SHA-256 checksums are published on [GitHub Releases](../../releases) whenever a `v*` version tag is pushed.
+Pre-built pure-Go binaries (`linux`, `darwin`, `windows` for `amd64` and `arm64`) with SHA-256 checksums and signed SLSA build provenance attestations are published on [GitHub Releases](https://github.com/OvertCMS/overt-cms-core/releases) whenever a `v*` version tag is pushed.
 
-Multi-arch distroless container images (`linux/amd64`, `linux/arm64`) are published to GitHub Container Registry:
+Multi-arch distroless container images (`linux/amd64`, `linux/arm64`) are published to [GitHub Container Registry](https://github.com/OvertCMS/overt-cms-core/pkgs/container/overt-cms-core):
 
 ```bash
 docker pull ghcr.io/overtcms/overt-cms-core:latest
