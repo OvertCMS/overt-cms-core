@@ -301,7 +301,7 @@ func registerPublicAuthRoutes(r chi.Router, engine *core.Engine) {
 			return
 		}
 
-		nextPath := sanitizeManagedSSONextPath(r.URL.Query().Get("next"))
+		underAdmin := isManagedSSOAdminMount(r.URL.Query().Get("next"))
 		res, err := engine.CompleteManagedSSOLogin(
 			r.Context(),
 			r.URL.Query().Get("token"),
@@ -315,7 +315,7 @@ func registerPublicAuthRoutes(r chi.Router, engine *core.Engine) {
 				return
 			}
 			loginPath := "/login"
-			if strings.HasPrefix(nextPath, "/admin") {
+			if underAdmin {
 				loginPath = "/admin/login"
 			}
 			errCode := "invalid_token"
@@ -328,7 +328,11 @@ func registerPublicAuthRoutes(r chi.Router, engine *core.Engine) {
 		}
 
 		httpx.SetAuthCookies(w, engine, res.AccessToken, res.RefreshToken)
-		http.Redirect(w, r, nextPath, http.StatusSeeOther)
+		if underAdmin {
+			http.Redirect(w, r, "/admin", http.StatusSeeOther)
+			return
+		}
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
 
 	r.Post("/admin-api/v1/invitations/accept", func(w http.ResponseWriter, r *http.Request) {
@@ -356,14 +360,7 @@ func registerPublicAuthRoutes(r chi.Router, engine *core.Engine) {
 	})
 }
 
-func sanitizeManagedSSONextPath(raw string) string {
+func isManagedSSOAdminMount(raw string) bool {
 	p := strings.TrimSpace(raw)
-	if p == "" || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n") {
-		return "/"
-	}
-	u, err := url.Parse(p)
-	if err != nil || u.Scheme != "" || u.Host != "" {
-		return "/"
-	}
-	return p
+	return p == "/admin" || p == "/admin/"
 }

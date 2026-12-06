@@ -439,11 +439,12 @@ func (e *Engine) RotateEncryptedSecrets(ctx context.Context) (*RotateSecretsSumm
 	for _, wh := range webhooks {
 		if wh.SecretEncrypted != "" {
 			plain, usedPrev, decErr := e.decryptSecretWithFallback(wh.SecretEncrypted)
-			if decErr != nil {
+			switch {
+			case decErr != nil:
 				recordRowErr(fmt.Sprintf("failed to decrypt webhook secret for webhook %s", wh.ID), decErr)
-			} else if !usedPrev {
+			case !usedPrev:
 				summary.AlreadyCurrent++
-			} else {
+			default:
 				newEnc, encErr := auth.EncryptSecret(plain, e.secretKey)
 				if encErr != nil {
 					recordRowErr(fmt.Sprintf("failed to re-encrypt webhook secret for webhook %s", wh.ID), encErr)
@@ -459,11 +460,12 @@ func (e *Engine) RotateEncryptedSecrets(ctx context.Context) (*RotateSecretsSumm
 		}
 		if wh.HeadersEncrypted != "" {
 			plain, usedPrev, decErr := e.decryptSecretWithFallback(wh.HeadersEncrypted)
-			if decErr != nil {
+			switch {
+			case decErr != nil:
 				recordRowErr(fmt.Sprintf("failed to decrypt webhook headers for webhook %s", wh.ID), decErr)
-			} else if !usedPrev {
+			case !usedPrev:
 				summary.AlreadyCurrent++
-			} else {
+			default:
 				newEnc, encErr := auth.EncryptSecret(plain, e.secretKey)
 				if encErr != nil {
 					recordRowErr(fmt.Sprintf("failed to re-encrypt webhook headers for webhook %s", wh.ID), encErr)

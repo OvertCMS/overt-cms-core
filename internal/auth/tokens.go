@@ -383,7 +383,7 @@ func ParseManagedSSOTokenWithKeys(token string, primaryKey, previousKey []byte, 
 	if wire.IssuedAt == nil {
 		return nil, errors.New("auth: managed sso token missing iat")
 	}
-	lifetime := wire.ExpiresAt.Time.Sub(wire.IssuedAt.Time)
+	lifetime := wire.ExpiresAt.Sub(wire.IssuedAt.Time)
 	if lifetime <= 0 || lifetime > managedSSOMaxLifetime {
 		return nil, errors.New("auth: managed sso token lifetime out of bounds")
 	}
