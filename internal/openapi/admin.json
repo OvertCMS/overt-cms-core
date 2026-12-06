@@ -459,6 +459,45 @@
         "security": []
       }
     },
+    "/admin-api/v1/auth/managed-sso": {
+      "get": {
+        "operationId": "adminManagedSSOLogin",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Managed Cloud direct SSO sign-in",
+        "description": "Consumes a short-lived single-use HS256 Managed Cloud SSO token, sets HttpOnly session cookies, and redirects to the Admin UI. Enabled only when `OVERTCMS_MANAGED_MODE=true`.",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "description": "Short-lived single-use Managed Cloud SSO JWT.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "next",
+            "in": "query",
+            "description": "Optional safe relative redirect path inside Admin (defaults to `/`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "See Other — redirects into Admin with session cookies set (or to `/login?sso_error=...` on failure)."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
     "/admin-api/v1/invitations/accept": {
       "post": {
         "operationId": "adminAcceptInvitation",
@@ -2332,6 +2371,7 @@
           "Schema"
         ],
         "summary": "Update a component",
+        "description": "Breaking changes need `confirmBreakingChange: true` in the JSON body or `?confirmBreakingChange=true` in the URL.",
         "parameters": [
           {
             "name": "siteSlug",
@@ -2349,6 +2389,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "confirmBreakingChange",
+            "in": "query",
+            "description": "Required to apply a breaking change (alternatively pass `confirmBreakingChange: true` in the JSON body).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -2559,7 +2608,7 @@
           "Schema"
         ],
         "summary": "Update a post type",
-        "description": "Breaking changes need `confirmBreakingChange: true`.",
+        "description": "Breaking changes need `confirmBreakingChange: true` in the JSON body or `?confirmBreakingChange=true` in the URL.",
         "parameters": [
           {
             "name": "siteSlug",
@@ -2577,6 +2626,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "confirmBreakingChange",
+            "in": "query",
+            "description": "Required to apply a breaking change (alternatively pass `confirmBreakingChange: true` in the JSON body).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -6735,6 +6793,13 @@
               "type": "string"
             }
           },
+          "headers": {
+            "type": "object",
+            "description": "Optional custom HTTP headers sent with every outbound webhook delivery (e.g. `Authorization`). Encrypted at rest and never returned in plaintext.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
           "enabled": {
             "type": "boolean"
           }
@@ -8515,6 +8580,13 @@
               "type": "string"
             }
           },
+          "headers": {
+            "type": "object",
+            "description": "Optional replacement map of custom HTTP headers (omit to keep existing headers; pass `{}` to clear). Encrypted at rest.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -8869,6 +8941,13 @@
           },
           "url": {
             "type": "string"
+          },
+          "headerKeys": {
+            "type": "array",
+            "description": "Names of configured custom HTTP headers (values are encrypted at rest and never returned).",
+            "items": {
+              "type": "string"
+            }
           },
           "events": {
             "type": "array",

@@ -955,6 +955,15 @@ func (e *Engine) BootstrapDefaultSite(ctx context.Context) (*domain.Organization
 		return nil, nil, fmt.Errorf("bootstrap: record initial site schema version: %w", err)
 	}
 
+	if bp := strings.ToLower(strings.TrimSpace(e.cfg.DefaultBlueprint)); bp != "" && bp != "blank" {
+		if err := e.ApplyStarterBlueprint(ctx, candidate.Slug, bp); err != nil {
+			return nil, nil, fmt.Errorf("bootstrap: apply default blueprint %q: %w", bp, err)
+		}
+		if refreshed, getErr := e.store.Sites().GetBySlug(ctx, org.ID, candidate.Slug); getErr == nil {
+			candidate = refreshed
+		}
+	}
+
 	e.logger.Info("bootstrapped default site",
 		slog.String("org_slug", org.Slug),
 		slog.String("site_slug", candidate.Slug),

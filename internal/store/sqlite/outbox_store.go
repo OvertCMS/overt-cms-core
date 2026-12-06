@@ -42,7 +42,7 @@ type webhookStore struct {
 }
 
 const webhookSelectCols = `
-	id, site_id, name, url, secret_encrypted, events, enabled, version, created_by, created_at, updated_at
+	id, site_id, name, url, secret_encrypted, headers_encrypted, header_keys, events, enabled, version, created_by, created_at, updated_at
 `
 
 const webhookDeliverySelectCols = `
@@ -60,6 +60,10 @@ func (w *webhookStore) Create(ctx context.Context, wh *domain.Webhook) error {
 	if err != nil {
 		return fmt.Errorf("sqlite: marshal webhook events: %w", err)
 	}
+	headerKeysJSON, err := json.Marshal(wh.HeaderKeys)
+	if err != nil {
+		return fmt.Errorf("sqlite: marshal webhook header keys: %w", err)
+	}
 	enabled := 0
 	if wh.Enabled {
 		enabled = 1
@@ -69,10 +73,10 @@ func (w *webhookStore) Create(ctx context.Context, wh *domain.Webhook) error {
 
 	_, err = w.writer(qctx).ExecContext(qctx, `
 		INSERT INTO webhooks (
-			id, site_id, name, url, secret_encrypted, events, enabled, version, created_by, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			id, site_id, name, url, secret_encrypted, headers_encrypted, header_keys, events, enabled, version, created_by, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
-		wh.ID, wh.SiteID, wh.Name, wh.URL, wh.SecretEncrypted, string(eventsJSON),
+		wh.ID, wh.SiteID, wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, string(headerKeysJSON), string(eventsJSON),
 		enabled, wh.Version, wh.CreatedBy, formatSQLiteTimeMicros(wh.CreatedAt), formatSQLiteTimeMicros(wh.UpdatedAt),
 	)
 	return mapSQLiteErr(err)
@@ -178,6 +182,25 @@ func (w *webhookStore) RotateSecretEncrypted(ctx context.Context, id, expectedOl
 	return affected > 0, nil
 }
 
+func (w *webhookStore) RotateHeadersEncrypted(ctx context.Context, id, expectedOldEnc, newEnc string, now time.Time) (bool, error) {
+	qctx, cancel := withDefaultTimeout(ctx, outboxDefaultQueryTimeout)
+	defer cancel()
+
+	res, err := w.writer(qctx).ExecContext(qctx, `
+		UPDATE webhooks
+		SET headers_encrypted = ?, updated_at = ?
+		WHERE id = ? AND headers_encrypted = ?
+	`, newEnc, formatSQLiteTime(now), id, expectedOldEnc)
+	if err != nil {
+		return false, mapSQLiteErr(err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
+}
+
 func (w *webhookStore) Update(ctx context.Context, wh *domain.Webhook) error {
 	if wh == nil {
 		return errors.New("sqlite: webhook must not be nil")
@@ -186,6 +209,10 @@ func (w *webhookStore) Update(ctx context.Context, wh *domain.Webhook) error {
 	eventsJSON, err := json.Marshal(wh.Events)
 	if err != nil {
 		return fmt.Errorf("sqlite: marshal webhook events: %w", err)
+	}
+	headerKeysJSON, err := json.Marshal(wh.HeaderKeys)
+	if err != nil {
+		return fmt.Errorf("sqlite: marshal webhook header keys: %w", err)
 	}
 	enabled := 0
 	if wh.Enabled {
@@ -196,10 +223,10 @@ func (w *webhookStore) Update(ctx context.Context, wh *domain.Webhook) error {
 
 	res, err := w.writer(qctx).ExecContext(qctx, `
 		UPDATE webhooks
-		SET name = ?, url = ?, secret_encrypted = ?, events = ?, enabled = ?, version = version + 1, updated_at = ?
+		SET name = ?, url = ?, secret_encrypted = ?, headers_encrypted = ?, header_keys = ?, events = ?, enabled = ?, version = version + 1, updated_at = ?
 		WHERE site_id = ? AND id = ?
 	`,
-		wh.Name, wh.URL, wh.SecretEncrypted, string(eventsJSON), enabled,
+		wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, string(headerKeysJSON), string(eventsJSON), enabled,
 		formatSQLiteTimeMicros(wh.UpdatedAt), wh.SiteID, wh.ID,
 	)
 	if err != nil {
@@ -228,6 +255,10 @@ func (w *webhookStore) UpdateWithVersion(ctx context.Context, wh *domain.Webhook
 	if err != nil {
 		return fmt.Errorf("sqlite: marshal webhook events: %w", err)
 	}
+	headerKeysJSON, err := json.Marshal(wh.HeaderKeys)
+	if err != nil {
+		return fmt.Errorf("sqlite: marshal webhook header keys: %w", err)
+	}
 	enabled := 0
 	if wh.Enabled {
 		enabled = 1
@@ -238,10 +269,10 @@ func (w *webhookStore) UpdateWithVersion(ctx context.Context, wh *domain.Webhook
 	if err := w.withTx(qctx, func(txCtx context.Context, tx *sql.Tx) error {
 		res, err := tx.ExecContext(txCtx, `
 			UPDATE webhooks
-			SET name = ?, url = ?, secret_encrypted = ?, events = ?, enabled = ?, version = version + 1, updated_at = ?
+			SET name = ?, url = ?, secret_encrypted = ?, headers_encrypted = ?, header_keys = ?, events = ?, enabled = ?, version = version + 1, updated_at = ?
 			WHERE site_id = ? AND id = ? AND version = ?
 		`,
-			wh.Name, wh.URL, wh.SecretEncrypted, string(eventsJSON), enabled,
+			wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, string(headerKeysJSON), string(eventsJSON), enabled,
 			formatSQLiteTimeMicros(wh.UpdatedAt), wh.SiteID, wh.ID, expectedVersion,
 		)
 		if err != nil {
@@ -290,17 +321,24 @@ func (w *webhookStore) Delete(ctx context.Context, siteID, id string) error {
 
 func scanWebhook(scanner rowScanner) (*domain.Webhook, error) {
 	var (
-		wh         domain.Webhook
-		eventsJSON string
-		enabled    int
-		createdAt  string
-		updatedAt  string
+		wh             domain.Webhook
+		headerKeysJSON string
+		eventsJSON     string
+		enabled        int
+		createdAt      string
+		updatedAt      string
 	)
 	if err := scanner.Scan(
 		&wh.ID, &wh.SiteID, &wh.Name, &wh.URL, &wh.SecretEncrypted,
+		&wh.HeadersEncrypted, &headerKeysJSON,
 		&eventsJSON, &enabled, &wh.Version, &wh.CreatedBy, &createdAt, &updatedAt,
 	); err != nil {
 		return nil, mapSQLiteErr(err)
+	}
+	if strings.TrimSpace(headerKeysJSON) != "" {
+		if err := json.Unmarshal([]byte(headerKeysJSON), &wh.HeaderKeys); err != nil {
+			return nil, fmt.Errorf("sqlite: unmarshal webhook header keys: %w", err)
+		}
 	}
 	if err := json.Unmarshal([]byte(eventsJSON), &wh.Events); err != nil {
 		return nil, fmt.Errorf("sqlite: unmarshal webhook events: %w", err)

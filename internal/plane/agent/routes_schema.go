@@ -124,6 +124,14 @@ func registerSchemaWriteRoutes(sw chi.Router, engine *core.Engine) {
 			httpx.WriteError(w, err)
 			return
 		}
+		confirm, _, err := httpx.ParseOptionalBoolQuery(r, "confirmBreakingChange")
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		if confirm {
+			input.ConfirmBreakingChange = true
+		}
 		var nextFP string
 		comp, err := engine.UpdateComponent(core.WithSchemaFingerprintOut(r.Context(), &nextFP), httpx.ResolveSiteSlug(r, engine), chi.URLParam(r, "componentSlug"), input)
 		if err != nil {
@@ -209,6 +217,14 @@ func registerSchemaWriteRoutes(sw chi.Router, engine *core.Engine) {
 		if err := httpx.DecodeJSON(w, r, &input); err != nil {
 			httpx.WriteError(w, err)
 			return
+		}
+		confirm, _, err := httpx.ParseOptionalBoolQuery(r, "confirmBreakingChange")
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		if confirm {
+			input.ConfirmBreakingChange = true
 		}
 		var nextFP string
 		pt, drift, err := engine.UpdatePostType(core.WithSchemaFingerprintOut(r.Context(), &nextFP), httpx.ResolveSiteSlug(r, engine), postTypeSlug, input)

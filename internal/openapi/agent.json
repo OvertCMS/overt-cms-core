@@ -374,7 +374,7 @@
           "Schema"
         ],
         "summary": "Update a component",
-        "description": "Requires `schema:write`.",
+        "description": "Breaking changes need `confirmBreakingChange: true` in the JSON body or `?confirmBreakingChange=true` in the URL. Requires `schema:write`.",
         "parameters": [
           {
             "name": "componentSlug",
@@ -383,6 +383,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "confirmBreakingChange",
+            "in": "query",
+            "description": "Required to apply a breaking change (alternatively pass `confirmBreakingChange: true` in the JSON body).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -545,7 +554,7 @@
           "Schema"
         ],
         "summary": "Update a post type",
-        "description": "Breaking changes need `confirmBreakingChange: true`. Requires `schema:write`.",
+        "description": "Breaking changes need `confirmBreakingChange: true` in the JSON body or `?confirmBreakingChange=true` in the URL. Requires `schema:write`.",
         "parameters": [
           {
             "name": "postTypeSlug",
@@ -554,6 +563,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "confirmBreakingChange",
+            "in": "query",
+            "description": "Required to apply a breaking change (alternatively pass `confirmBreakingChange: true` in the JSON body).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {

@@ -437,30 +437,47 @@ func (e *Engine) RotateEncryptedSecrets(ctx context.Context) (*RotateSecretsSumm
 		return summary, domain.ErrInternal("failed to list webhooks for secret rotation", err)
 	}
 	for _, wh := range webhooks {
-		if wh.SecretEncrypted == "" {
-			continue
+		if wh.SecretEncrypted != "" {
+			plain, usedPrev, decErr := e.decryptSecretWithFallback(wh.SecretEncrypted)
+			switch {
+			case decErr != nil:
+				recordRowErr(fmt.Sprintf("failed to decrypt webhook secret for webhook %s", wh.ID), decErr)
+			case !usedPrev:
+				summary.AlreadyCurrent++
+			default:
+				newEnc, encErr := auth.EncryptSecret(plain, e.secretKey)
+				if encErr != nil {
+					recordRowErr(fmt.Sprintf("failed to re-encrypt webhook secret for webhook %s", wh.ID), encErr)
+				} else {
+					rotated, rotErr := e.store.Webhooks().RotateSecretEncrypted(ctx, wh.ID, wh.SecretEncrypted, newEnc, now)
+					if rotErr != nil {
+						recordRowErr(fmt.Sprintf("failed to persist rotated webhook secret for webhook %s", wh.ID), rotErr)
+					} else if rotated {
+						summary.WebhookSecretsRotated++
+					}
+				}
+			}
 		}
-		plain, usedPrev, decErr := e.decryptSecretWithFallback(wh.SecretEncrypted)
-		if decErr != nil {
-			recordRowErr(fmt.Sprintf("failed to decrypt webhook secret for webhook %s", wh.ID), decErr)
-			continue
-		}
-		if !usedPrev {
-			summary.AlreadyCurrent++
-			continue
-		}
-		newEnc, encErr := auth.EncryptSecret(plain, e.secretKey)
-		if encErr != nil {
-			recordRowErr(fmt.Sprintf("failed to re-encrypt webhook secret for webhook %s", wh.ID), encErr)
-			continue
-		}
-		rotated, rotErr := e.store.Webhooks().RotateSecretEncrypted(ctx, wh.ID, wh.SecretEncrypted, newEnc, now)
-		if rotErr != nil {
-			recordRowErr(fmt.Sprintf("failed to persist rotated webhook secret for webhook %s", wh.ID), rotErr)
-			continue
-		}
-		if rotated {
-			summary.WebhookSecretsRotated++
+		if wh.HeadersEncrypted != "" {
+			plain, usedPrev, decErr := e.decryptSecretWithFallback(wh.HeadersEncrypted)
+			switch {
+			case decErr != nil:
+				recordRowErr(fmt.Sprintf("failed to decrypt webhook headers for webhook %s", wh.ID), decErr)
+			case !usedPrev:
+				summary.AlreadyCurrent++
+			default:
+				newEnc, encErr := auth.EncryptSecret(plain, e.secretKey)
+				if encErr != nil {
+					recordRowErr(fmt.Sprintf("failed to re-encrypt webhook headers for webhook %s", wh.ID), encErr)
+				} else {
+					rotated, rotErr := e.store.Webhooks().RotateHeadersEncrypted(ctx, wh.ID, wh.HeadersEncrypted, newEnc, now)
+					if rotErr != nil {
+						recordRowErr(fmt.Sprintf("failed to persist rotated webhook headers for webhook %s", wh.ID), rotErr)
+					} else if rotated {
+						summary.WebhookSecretsRotated++
+					}
+				}
+			}
 		}
 	}
 
