@@ -1,7 +1,9 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -288,6 +290,47 @@ func registerPublicAuthRoutes(r chi.Router, engine *core.Engine) {
 		writeCookieAuthJSON(w, engine, http.StatusOK, res)
 	})
 
+	r.Get("/admin-api/v1/auth/managed-sso", func(w http.ResponseWriter, r *http.Request) {
+		setNoStoreHeaders(w)
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if !engine.Config().ManagedMode {
+			httpx.WriteError(w, domain.ErrNotFound("managed_sso_disabled", "managed cloud SSO is not enabled on this instance"))
+			return
+		}
+		if !checkAdminAuthRateLimit(w, r, engine) {
+			return
+		}
+
+		nextPath := sanitizeManagedSSONextPath(r.URL.Query().Get("next"))
+		res, err := engine.CompleteManagedSSOLogin(
+			r.Context(),
+			r.URL.Query().Get("token"),
+			httpx.ClientIPForConfig(r, engine.Config()),
+			r.UserAgent(),
+		)
+		if err != nil {
+			accept := strings.ToLower(r.Header.Get("Accept"))
+			if strings.Contains(accept, "application/json") && !strings.Contains(accept, "text/html") {
+				httpx.WriteError(w, err)
+				return
+			}
+			loginPath := "/login"
+			if strings.HasPrefix(nextPath, "/admin") {
+				loginPath = "/admin/login"
+			}
+			errCode := "invalid_token"
+			var apiErr *domain.APIError
+			if errors.As(err, &apiErr) && apiErr.Code != "" {
+				errCode = apiErr.Code
+			}
+			http.Redirect(w, r, loginPath+"?sso_error="+url.QueryEscape(errCode), http.StatusSeeOther)
+			return
+		}
+
+		httpx.SetAuthCookies(w, engine, res.AccessToken, res.RefreshToken)
+		http.Redirect(w, r, nextPath, http.StatusSeeOther)
+	})
+
 	r.Post("/admin-api/v1/invitations/accept", func(w http.ResponseWriter, r *http.Request) {
 		setNoStoreHeaders(w)
 		if err := httpx.VerifyPublicAuthOrigin(r, []string{engine.Config().WebAuthnRPOrigin}, engine.Config().CookieSecure); err != nil {
@@ -311,4 +354,16 @@ func registerPublicAuthRoutes(r chi.Router, engine *core.Engine) {
 		}
 		writeCookieAuthJSON(w, engine, http.StatusCreated, res)
 	})
+}
+
+func sanitizeManagedSSONextPath(raw string) string {
+	p := strings.TrimSpace(raw)
+	if p == "" || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n") {
+		return "/"
+	}
+	u, err := url.Parse(p)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return "/"
+	}
+	return p
 }

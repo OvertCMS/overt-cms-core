@@ -958,13 +958,47 @@ func (w *Worker) handleClaimedDelivery(ctx context.Context, d domain.WebhookDeli
 		return
 	}
 
+	customHeaders, hdrErr := w.engine.DecryptWebhookHeadersForWebhook(ctx, wh)
+	if hdrErr != nil {
+		attemptNow := w.engine.Now()
+		d.Attempts++
+		d.LastError = fmt.Sprintf("failed to decrypt custom headers: %v", hdrErr)
+		d.UpdatedAt = attemptNow.UTC()
+		maxAttempts := d.MaxAttempts
+		if maxAttempts <= 0 {
+			maxAttempts = domain.DefaultWebhookMaxAttempts
+		}
+		isDLQ := d.Attempts >= maxAttempts
+		if isDLQ {
+			d.Status = domain.WebhookDeliveryStatusDeadLetter
+		} else {
+			d.Status = domain.WebhookDeliveryStatusFailed
+			d.NextAttemptAt = attemptNow.Add(retryBackoff(d.Attempts))
+		}
+		if completeDelivery(&d) {
+			statsMu.Lock()
+			if isDLQ {
+				stats.WebhooksDeadLettered++
+			} else {
+				stats.WebhooksFailed++
+			}
+			statsMu.Unlock()
+			if isDLQ {
+				w.incOutboxDelivery("dlq")
+			} else {
+				w.incOutboxDelivery("retry")
+			}
+		}
+		return
+	}
+
 	// Always use the freshly loaded webhook URL (so URL updates apply to retries/replays)
 	// and current attempt timestamp for HMAC signing and backoff calculation.
 	if strings.TrimSpace(wh.URL) != "" {
 		d.RequestURL = wh.URL
 	}
 	attemptNow := w.engine.Now()
-	statusCode, sendErr := w.deliverWebhookHTTP(ctx, &d, secret, attemptNow)
+	statusCode, sendErr := w.deliverWebhookHTTP(ctx, &d, secret, customHeaders, attemptNow)
 
 	if sendErr != nil && ctx.Err() != nil {
 		// Local shutdown or lease loss: release lease without burning delivery attempts.
@@ -1018,7 +1052,7 @@ func (w *Worker) handleClaimedDelivery(ctx context.Context, d domain.WebhookDeli
 	}
 }
 
-func (w *Worker) deliverWebhookHTTP(ctx context.Context, d *domain.WebhookDelivery, secret string, now time.Time) (int, error) {
+func (w *Worker) deliverWebhookHTTP(ctx context.Context, d *domain.WebhookDelivery, secret string, customHeaders map[string]string, now time.Time) (int, error) {
 	if err := validateWebhookTargetURL(d.RequestURL, w.cfg.WebhookAllowPrivateIPs); err != nil {
 		return 0, err
 	}
@@ -1026,6 +1060,15 @@ func (w *Worker) deliverWebhookHTTP(ctx context.Context, d *domain.WebhookDelive
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.RequestURL, bytes.NewReader(d.Payload))
 	if err != nil {
 		return 0, err
+	}
+	// Apply user-configured custom headers first so OvertCMS protocol/signature headers always take precedence.
+	for k, v := range customHeaders {
+		lower := strings.ToLower(strings.TrimSpace(k))
+		if lower == "" || lower == "host" || lower == "content-length" || lower == "transfer-encoding" ||
+			lower == "connection" || lower == "content-type" || lower == "user-agent" || strings.HasPrefix(lower, "x-overtcms-") {
+			continue
+		}
+		req.Header.Set(k, v)
 	}
 	ts := strconv.FormatInt(now.UTC().Unix(), 10)
 	req.Header.Set("Content-Type", "application/json")

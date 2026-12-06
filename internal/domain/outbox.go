@@ -141,25 +141,30 @@ func IsValidWebhookEvent(ev string) bool {
 }
 
 // Webhook represents a site-scoped outbound HMAC-signed webhook subscription.
-// SecretEncrypted is NEVER serialized to JSON responses.
+// SecretEncrypted and HeadersEncrypted are NEVER serialized to JSON responses.
 type Webhook struct {
-	ID              string    `json:"id"`
-	SiteID          string    `json:"siteId"`
-	Name            string    `json:"name"`
-	URL             string    `json:"url"`
-	SecretEncrypted string    `json:"-"`
-	Events          []string  `json:"events"`
-	Enabled         bool      `json:"enabled"`
-	Version         int64     `json:"version"`
-	CreatedBy       string    `json:"createdBy,omitempty"`
-	CreatedAt       time.Time `json:"createdAt"`
-	UpdatedAt       time.Time `json:"updatedAt"`
+	ID               string    `json:"id"`
+	SiteID           string    `json:"siteId"`
+	Name             string    `json:"name"`
+	URL              string    `json:"url"`
+	SecretEncrypted  string    `json:"-"`
+	HeadersEncrypted string    `json:"-"`
+	HeaderKeys       []string  `json:"headerKeys,omitempty"`
+	Events           []string  `json:"events"`
+	Enabled          bool      `json:"enabled"`
+	Version          int64     `json:"version"`
+	CreatedBy        string    `json:"createdBy,omitempty"`
+	CreatedAt        time.Time `json:"createdAt"`
+	UpdatedAt        time.Time `json:"updatedAt"`
 }
 
 // Normalize ensures non-nil slices and valid defaults on Webhook.
 func (w *Webhook) Normalize() {
 	if w.Events == nil {
 		w.Events = []string{}
+	}
+	if w.HeaderKeys == nil {
+		w.HeaderKeys = []string{}
 	}
 	if w.Version <= 0 {
 		w.Version = 1

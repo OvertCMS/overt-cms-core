@@ -1,0 +1,2 @@
+ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS headers_encrypted TEXT NOT NULL DEFAULT '';
+ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS header_keys JSONB NOT NULL DEFAULT '[]'::jsonb;

@@ -810,6 +810,7 @@ type WebhookStore interface {
 	ListBySite(ctx context.Context, siteID string) ([]domain.Webhook, error)
 	ListAll(ctx context.Context) ([]domain.Webhook, error)
 	RotateSecretEncrypted(ctx context.Context, id, expectedOldEnc, newEnc string, now time.Time) (bool, error)
+	RotateHeadersEncrypted(ctx context.Context, id, expectedOldEnc, newEnc string, now time.Time) (bool, error)
 	Update(ctx context.Context, wh *domain.Webhook) error
 	UpdateWithVersion(ctx context.Context, wh *domain.Webhook, expectedVersion int64) error
 	Delete(ctx context.Context, siteID, id string) error

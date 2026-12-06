@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/textproto"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,10 +27,11 @@ import (
 
 // CreateWebhookInput configures a new site-scoped outbound webhook subscription.
 type CreateWebhookInput struct {
-	Name    string   `json:"name"`
-	URL     string   `json:"url"`
-	Events  []string `json:"events"`
-	Enabled *bool    `json:"enabled,omitempty"`
+	Name    string            `json:"name"`
+	URL     string            `json:"url"`
+	Events  []string          `json:"events"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Enabled *bool             `json:"enabled,omitempty"`
 }
 
 // CreateWebhookResult returns the persisted webhook alongside the one-time plaintext signing secret.
@@ -39,11 +42,12 @@ type CreateWebhookResult struct {
 
 // UpdateWebhookInput defines partial PATCH updates for a webhook subscription.
 type UpdateWebhookInput struct {
-	Name         *string   `json:"name,omitempty"`
-	URL          *string   `json:"url,omitempty"`
-	Events       *[]string `json:"events,omitempty"`
-	Enabled      *bool     `json:"enabled,omitempty"`
-	RotateSecret bool      `json:"rotateSecret,omitempty"`
+	Name         *string            `json:"name,omitempty"`
+	URL          *string            `json:"url,omitempty"`
+	Events       *[]string          `json:"events,omitempty"`
+	Headers      *map[string]string `json:"headers,omitempty"`
+	Enabled      *bool              `json:"enabled,omitempty"`
+	RotateSecret bool               `json:"rotateSecret,omitempty"`
 }
 
 // UpdateWebhookResult returns the updated webhook and an optional new signing secret if rotated.
@@ -241,6 +245,10 @@ func (e *Engine) CreateWebhook(ctx context.Context, siteSlug string, actor domai
 	if evIssue != nil {
 		issues = append(issues, *evIssue)
 	}
+	cleanHeaders, headerKeys, hdrIssues := validateWebhookHeaders(input.Headers)
+	if len(hdrIssues) > 0 {
+		issues = append(issues, hdrIssues...)
+	}
 
 	if len(issues) > 0 {
 		return nil, domain.ErrValidation("webhook validation failed", issues...)
@@ -254,6 +262,10 @@ func (e *Engine) CreateWebhook(ctx context.Context, siteSlug string, actor domai
 	if err != nil {
 		return nil, domain.ErrInternal("failed to encrypt webhook secret", err)
 	}
+	headersEncrypted, err := e.encryptWebhookHeaders(cleanHeaders)
+	if err != nil {
+		return nil, domain.ErrInternal("failed to encrypt webhook headers", err)
+	}
 
 	enabled := true
 	if input.Enabled != nil {
@@ -261,17 +273,19 @@ func (e *Engine) CreateWebhook(ctx context.Context, siteSlug string, actor domai
 	}
 	now := e.now()
 	wh := &domain.Webhook{
-		ID:              domain.NewID(),
-		SiteID:          site.ID,
-		Name:            name,
-		URL:             rawURL,
-		SecretEncrypted: encrypted,
-		Events:          events,
-		Enabled:         enabled,
-		Version:         1,
-		CreatedBy:       actor.ID,
-		CreatedAt:       now,
-		UpdatedAt:       now,
+		ID:               domain.NewID(),
+		SiteID:           site.ID,
+		Name:             name,
+		URL:              rawURL,
+		SecretEncrypted:  encrypted,
+		HeadersEncrypted: headersEncrypted,
+		HeaderKeys:       headerKeys,
+		Events:           events,
+		Enabled:          enabled,
+		Version:          1,
+		CreatedBy:        actor.ID,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	}
 
 	if err := e.store.Webhooks().Create(ctx, wh); err != nil {
@@ -375,12 +389,34 @@ func (e *Engine) UpdateWebhook(ctx context.Context, siteSlug, webhookID string, 
 			wh.Events = events
 		}
 	}
+	var (
+		updateHeaders    bool
+		cleanHeaders     map[string]string
+		updateHeaderKeys []string
+	)
+	if input.Headers != nil {
+		updateHeaders = true
+		var hdrIssues []domain.ValidationIssue
+		cleanHeaders, updateHeaderKeys, hdrIssues = validateWebhookHeaders(*input.Headers)
+		if len(hdrIssues) > 0 {
+			issues = append(issues, hdrIssues...)
+		}
+	}
 	if input.Enabled != nil {
 		wh.Enabled = *input.Enabled
 	}
 
 	if len(issues) > 0 {
 		return nil, domain.ErrValidation("webhook update validation failed", issues...)
+	}
+
+	if updateHeaders {
+		encHeaders, err := e.encryptWebhookHeaders(cleanHeaders)
+		if err != nil {
+			return nil, domain.ErrInternal("failed to encrypt webhook headers", err)
+		}
+		wh.HeadersEncrypted = encHeaders
+		wh.HeaderKeys = updateHeaderKeys
 	}
 
 	var newSecret string
@@ -555,6 +591,171 @@ func (e *Engine) DecryptWebhookSecretForWebhook(ctx context.Context, wh *domain.
 		}
 	}
 	return "", err
+}
+
+// DecryptWebhookHeadersForWebhook decrypts wh.HeadersEncrypted into custom HTTP headers for
+// outbound webhook delivery, falling back to PreviousSecretKey during zero-downtime key rotation.
+func (e *Engine) DecryptWebhookHeadersForWebhook(ctx context.Context, wh *domain.Webhook) (map[string]string, error) {
+	if wh == nil || strings.TrimSpace(wh.HeadersEncrypted) == "" {
+		return nil, nil
+	}
+	plain, usedPrev, err := e.decryptSecretWithFallback(wh.HeadersEncrypted)
+	if err != nil {
+		return nil, err
+	}
+	var headers map[string]string
+	if err := json.Unmarshal([]byte(plain), &headers); err != nil {
+		return nil, fmt.Errorf("unmarshal webhook headers: %w", err)
+	}
+	if usedPrev && e.store != nil && e.store.Webhooks() != nil {
+		if reencrypted, encErr := auth.EncryptSecret(plain, e.secretKey); encErr == nil {
+			saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			_, _ = e.store.Webhooks().RotateHeadersEncrypted(saveCtx, wh.ID, wh.HeadersEncrypted, reencrypted, e.now())
+			cancel()
+		}
+	}
+	return headers, nil
+}
+
+const (
+	maxWebhookCustomHeaders = 20
+	maxWebhookHeaderNameLen = 128
+	maxWebhookHeaderValLen  = 4096
+)
+
+var reservedWebhookHeaders = map[string]bool{
+	"host":              true,
+	"content-length":    true,
+	"transfer-encoding": true,
+	"connection":        true,
+	"keep-alive":        true,
+	"upgrade":           true,
+	"te":                true,
+	"trailer":           true,
+	"proxy-connection":  true,
+	"content-type":      true,
+	"user-agent":        true,
+}
+
+func isValidHTTPHeaderToken(s string) bool {
+	if s == "" || len(s) > maxWebhookHeaderNameLen {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		isDigit := c >= '0' && c <= '9'
+		if !isAlpha && !isDigit && strings.IndexByte("!#$%&'*+-.^_`|~", c) < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func validateWebhookHeaders(raw map[string]string) (map[string]string, []string, []domain.ValidationIssue) {
+	if len(raw) == 0 {
+		return nil, []string{}, nil
+	}
+	if len(raw) > maxWebhookCustomHeaders {
+		return nil, nil, []domain.ValidationIssue{{
+			Field:   "headers",
+			Label:   "Custom Headers",
+			Code:    "max_items",
+			Message: fmt.Sprintf("at most %d custom headers are allowed per webhook", maxWebhookCustomHeaders),
+		}}
+	}
+	// Iterate in deterministic key order so validation issues are deterministic.
+	rawKeys := make([]string, 0, len(raw))
+	for k := range raw {
+		rawKeys = append(rawKeys, k)
+	}
+	sort.Strings(rawKeys)
+
+	clean := make(map[string]string, len(raw))
+	seenLower := make(map[string]string, len(raw))
+	var issues []domain.ValidationIssue
+	for _, origKey := range rawKeys {
+		k := strings.TrimSpace(origKey)
+		v := strings.TrimSpace(raw[origKey])
+		if !isValidHTTPHeaderToken(k) {
+			issues = append(issues, domain.ValidationIssue{
+				Field:   "headers",
+				Label:   "Custom Headers",
+				Code:    "invalid_header_name",
+				Message: fmt.Sprintf("header name %q must be a valid HTTP token (1-%d characters)", k, maxWebhookHeaderNameLen),
+			})
+			continue
+		}
+		lower := strings.ToLower(k)
+		if reservedWebhookHeaders[lower] || strings.HasPrefix(lower, "x-overtcms-") {
+			issues = append(issues, domain.ValidationIssue{
+				Field:   "headers." + k,
+				Label:   "Custom Headers",
+				Code:    "reserved_header",
+				Message: fmt.Sprintf("header %q is reserved by OvertCMS and cannot be overridden", k),
+			})
+			continue
+		}
+		canon := textproto.CanonicalMIMEHeaderKey(k)
+		if prev, dup := seenLower[lower]; dup {
+			issues = append(issues, domain.ValidationIssue{
+				Field:   "headers." + k,
+				Label:   "Custom Headers",
+				Code:    "duplicate_header",
+				Message: fmt.Sprintf("duplicate header %q (conflicts with %q)", k, prev),
+			})
+			continue
+		}
+		if v == "" {
+			issues = append(issues, domain.ValidationIssue{
+				Field:   "headers." + k,
+				Label:   "Custom Headers",
+				Code:    "required",
+				Message: fmt.Sprintf("header %q must have a non-empty value", k),
+			})
+			continue
+		}
+		if len(v) > maxWebhookHeaderValLen {
+			issues = append(issues, domain.ValidationIssue{
+				Field:   "headers." + k,
+				Label:   "Custom Headers",
+				Code:    "max_length",
+				Message: fmt.Sprintf("header %q value must be at most %d characters", k, maxWebhookHeaderValLen),
+			})
+			continue
+		}
+		if strings.ContainsAny(v, "\r\n\x00") {
+			issues = append(issues, domain.ValidationIssue{
+				Field:   "headers." + k,
+				Label:   "Custom Headers",
+				Code:    "invalid_header_value",
+				Message: fmt.Sprintf("header %q value must not contain CR, LF, or NUL characters", k),
+			})
+			continue
+		}
+		seenLower[lower] = k
+		clean[canon] = v
+	}
+	if len(issues) > 0 {
+		return nil, nil, issues
+	}
+	keys := make([]string, 0, len(clean))
+	for k := range clean {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return clean, keys, nil
+}
+
+func (e *Engine) encryptWebhookHeaders(headers map[string]string) (string, error) {
+	if len(headers) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(headers)
+	if err != nil {
+		return "", err
+	}
+	return auth.EncryptSecret(string(raw), e.secretKey)
 }
 
 // --- Distributed-Lease Scheduler Execution ---

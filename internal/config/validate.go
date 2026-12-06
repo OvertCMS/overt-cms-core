@@ -98,6 +98,11 @@ func (c Config) Validate() error {
 			return fmt.Errorf("invalid default site base url %q: %w", c.DefaultSiteBaseURL, err)
 		}
 	}
+	switch strings.ToLower(strings.TrimSpace(c.DefaultBlueprint)) {
+	case "", "blank", "editorial-blog", "docs-hub", "company-marketing":
+	default:
+		return fmt.Errorf("invalid default blueprint %q: must be one of blank, editorial-blog, docs-hub, company-marketing", c.DefaultBlueprint)
+	}
 
 	if c.ManagedDashboardURL != "" {
 		if err := ValidateBaseURL(c.ManagedDashboardURL); err != nil {

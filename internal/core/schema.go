@@ -502,13 +502,14 @@ func (e *Engine) UpdateComponent(ctx context.Context, siteSlug, componentSlug st
 		if drift.Breaking && !input.ConfirmBreakingChange {
 			return domain.ErrConflictWithDetails(
 				"breaking_schema_change_confirmation_required",
-				fmt.Sprintf("updating component %q introduces breaking schema changes; pass confirmBreakingChange: true to apply", next.Slug),
+				fmt.Sprintf("updating component %q introduces breaking schema changes; pass \"confirmBreakingChange\": true in the JSON body or ?confirmBreakingChange=true in the URL to apply", next.Slug),
 				map[string]any{
 					"breaking":             true,
 					"breakingChanges":      drift.BreakingChanges,
 					"nonBreakingChanges":   drift.NonBreakingChanges,
 					"affectedEntriesCount": affectedTotal,
 					"confirmField":         "confirmBreakingChange",
+					"confirmLocations":     []string{"body", "query"},
 				},
 			)
 		}
@@ -1041,13 +1042,14 @@ func (e *Engine) UpdatePostType(ctx context.Context, siteSlug, postTypeSlug stri
 			}
 			return domain.ErrConflictWithDetails(
 				"breaking_schema_change_confirmation_required",
-				fmt.Sprintf("updating post type %q introduces breaking schema changes; pass confirmBreakingChange: true to apply", existing.Slug),
+				fmt.Sprintf("updating post type %q introduces breaking schema changes; pass \"confirmBreakingChange\": true in the JSON body or ?confirmBreakingChange=true in the URL to apply", existing.Slug),
 				map[string]any{
 					"breaking":             true,
 					"breakingChanges":      drift.BreakingChanges,
 					"nonBreakingChanges":   drift.NonBreakingChanges,
 					"affectedEntriesCount": affectedCount,
 					"confirmField":         "confirmBreakingChange",
+					"confirmLocations":     []string{"body", "query"},
 				},
 			)
 		}
@@ -1190,11 +1192,12 @@ func (e *Engine) DeletePostType(ctx context.Context, siteSlug, postTypeSlug stri
 			}
 			return domain.ErrConflictWithDetails(
 				"breaking_schema_change_confirmation_required",
-				fmt.Sprintf("deleting post type %q is a breaking change; pass confirmBreakingChange: true to confirm", postTypeSlug),
+				fmt.Sprintf("deleting post type %q is a breaking change; pass ?confirmBreakingChange=true in the URL or \"confirmBreakingChange\": true in the JSON body to confirm", postTypeSlug),
 				map[string]any{
 					"breaking":             true,
 					"affectedEntriesCount": affectedCount,
 					"confirmField":         "confirmBreakingChange",
+					"confirmLocations":     []string{"query", "body"},
 				},
 			)
 		}

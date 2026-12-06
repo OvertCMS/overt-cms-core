@@ -222,6 +222,7 @@ func LoadWithLookup(args []string, lookup func(string) (string, bool)) (Config, 
 	env.strTrim("OVERTCMS_DEFAULT_SITE_SLUG", &cfg.DefaultSiteSlug)
 	env.strTrim("OVERTCMS_DEFAULT_SITE_BASE_URL", &cfg.DefaultSiteBaseURL)
 	env.strTrim("OVERTCMS_DEFAULT_SITE_TIMEZONE", &cfg.DefaultSiteTimezone)
+	env.strLowerNonEmpty("OVERTCMS_DEFAULT_BLUEPRINT", &cfg.DefaultBlueprint)
 
 	env.strLowerNonEmpty("OVERTCMS_MEDIA_DRIVER", &cfg.MediaDriver)
 	env.strTrim("OVERTCMS_MEDIA_LOCAL_DIR", &cfg.MediaLocalDir)
@@ -304,6 +305,7 @@ func LoadWithLookup(args []string, lookup func(string) (string, bool)) (Config, 
 	fs.StringVar(&cfg.DefaultSiteSlug, "default-site-slug", cfg.DefaultSiteSlug, "Default site slug")
 	fs.StringVar(&cfg.DefaultSiteBaseURL, "default-site-base-url", cfg.DefaultSiteBaseURL, "Default site base URL")
 	fs.StringVar(&cfg.DefaultSiteTimezone, "default-site-timezone", cfg.DefaultSiteTimezone, "Default site IANA timezone")
+	fs.StringVar(&cfg.DefaultBlueprint, "default-blueprint", cfg.DefaultBlueprint, "Optional starter schema blueprint applied on fresh site bootstrap (blank|editorial-blog|docs-hub|company-marketing)")
 	fs.StringVar(&cfg.MediaDriver, "media-driver", cfg.MediaDriver, "Media storage driver (local|s3)")
 	fs.StringVar(&cfg.MediaLocalDir, "media-local-dir", cfg.MediaLocalDir, "Local media storage directory")
 	fs.Int64Var(&cfg.MediaMaxDirectBytes, "media-max-direct-bytes", cfg.MediaMaxDirectBytes, "Maximum direct upload / sideload size in bytes")
@@ -423,6 +425,7 @@ func (c *Config) normalize(dsnExplicit bool) {
 		&c.DefaultSiteSlug,
 		&c.DefaultSiteBaseURL,
 		&c.DefaultSiteTimezone,
+		&c.DefaultBlueprint,
 		&c.MediaLocalDir,
 		&c.MediaCDNURLTemplate,
 		&c.S3Endpoint,

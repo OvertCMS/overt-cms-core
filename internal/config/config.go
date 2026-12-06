@@ -78,6 +78,7 @@ type Config struct {
 	DefaultSiteSlug     string
 	DefaultSiteBaseURL  string
 	DefaultSiteTimezone string
+	DefaultBlueprint    string
 
 	MediaDriver               string
 	MediaLocalDir             string
@@ -168,6 +169,7 @@ func Default() Config {
 		DefaultSiteSlug:           "default",
 		DefaultSiteBaseURL:        "",
 		DefaultSiteTimezone:       "UTC",
+		DefaultBlueprint:          "",
 		MediaDriver:               MediaDriverLocal,
 		MediaLocalDir:             DefaultMediaLocalDir,
 		MediaMaxDirectBytes:       DefaultMediaMaxDirectBytes,

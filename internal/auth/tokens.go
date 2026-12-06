@@ -18,15 +18,20 @@ const (
 	// MinSecretKeyBytes enforces the RFC 7518 §3.2 minimum 256-bit (32-byte) key length for HS256.
 	MinSecretKeyBytes = 32
 
-	jwtIssuer        = "overtcms"
-	jwtAudienceAdmin = "overtcms:admin"
-	jwtAudienceMFA   = "overtcms:mfa"
+	jwtIssuer             = "overtcms"
+	jwtAudienceAdmin      = "overtcms:admin"
+	jwtAudienceMFA        = "overtcms:mfa"
+	jwtAudienceManagedSSO = "overtcms:managed_sso"
 
-	jwtTypAccess = "at+jwt"
-	jwtTypMFA    = "mfa+jwt"
+	jwtTypAccess     = "at+jwt"
+	jwtTypMFA        = "mfa+jwt"
+	jwtTypManagedSSO = "msso+jwt"
 
 	tokenUseAccess       = "access"
 	tokenUseMFAChallenge = "mfa_challenge"
+	tokenUseManagedSSO   = "managed_sso"
+
+	managedSSOMaxLifetime = 2 * time.Minute
 
 	jwtClockSkewLeeway = 30 * time.Second
 )
@@ -61,6 +66,26 @@ type accessJWTClaims struct {
 	Role          string `json:"role"`
 	SessionID     string `json:"sid"`
 	MFAVerifiedAt int64  `json:"mfaVerifiedAt,omitempty"`
+	TokenUse      string `json:"use"`
+	jwt.RegisteredClaims
+}
+
+// ManagedSSOClaims are short-lived, single-use handoff claims issued by OvertCMS Cloud
+// (signed with the tenant's OVERTCMS_SECRET_KEY) to open the tenant's Admin UI without
+// re-entering the initial admin password.
+type ManagedSSOClaims struct {
+	Email         string `json:"email"`
+	FallbackEmail string `json:"fallbackEmail,omitempty"`
+	JTI           string `json:"jti"`
+	IssuedAt      int64  `json:"iat"`
+	NotBefore     int64  `json:"nbf,omitempty"`
+	ExpiresAt     int64  `json:"exp"`
+	TokenUse      string `json:"use"`
+}
+
+type managedSSOJWTClaims struct {
+	Email         string `json:"email"`
+	FallbackEmail string `json:"fallbackEmail,omitempty"`
 	TokenUse      string `json:"use"`
 	jwt.RegisteredClaims
 }
@@ -304,6 +329,71 @@ func ParseMFAChallengeTokenWithKeys(token string, primaryKey, previousKey []byte
 	}
 	if wire.IssuedAt != nil {
 		out.IssuedAt = wire.IssuedAt.Unix()
+	}
+	if wire.NotBefore != nil {
+		out.NotBefore = wire.NotBefore.Unix()
+	}
+	return out, nil
+}
+
+// SignManagedSSOToken signs a short-lived single-use Managed Cloud SSO handoff JWT.
+func SignManagedSSOToken(claims ManagedSSOClaims, secretKey []byte) (string, error) {
+	if err := validateSigningKey(secretKey); err != nil {
+		return "", err
+	}
+	if claims.Email == "" || claims.JTI == "" {
+		return "", errors.New("auth: managed sso token requires email and jti")
+	}
+	nbf := claims.NotBefore
+	if nbf <= 0 && claims.IssuedAt > 0 {
+		nbf = claims.IssuedAt
+	}
+	wire := managedSSOJWTClaims{
+		Email:         claims.Email,
+		FallbackEmail: claims.FallbackEmail,
+		TokenUse:      tokenUseManagedSSO,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    jwtIssuer,
+			Subject:   claims.Email,
+			Audience:  jwt.ClaimStrings{jwtAudienceManagedSSO},
+			ID:        claims.JTI,
+			IssuedAt:  numericDateIfPositive(claims.IssuedAt),
+			NotBefore: numericDateIfPositive(nbf),
+			ExpiresAt: numericDateIfPositive(claims.ExpiresAt),
+		},
+	}
+	return signHS256JWTWithHeader(wire, deriveTokenSigningKey(secretKey, tokenUseManagedSSO), jwtTypManagedSSO)
+}
+
+// ParseManagedSSOTokenWithKeys verifies a Managed Cloud SSO handoff JWT against primaryKey or previousKey.
+func ParseManagedSSOTokenWithKeys(token string, primaryKey, previousKey []byte, now time.Time) (*ManagedSSOClaims, error) {
+	var wire managedSSOJWTClaims
+	if err := parseHS256JWTWithKeys(token, tokenUseManagedSSO, jwtTypManagedSSO, jwtAudienceManagedSSO, primaryKey, previousKey, now, &wire); err != nil {
+		return nil, err
+	}
+	if wire.TokenUse != tokenUseManagedSSO {
+		return nil, errors.New("auth: token is not a managed sso token")
+	}
+	if wire.Email == "" || wire.ID == "" {
+		return nil, errors.New("auth: managed sso token missing required claims")
+	}
+	if wire.ExpiresAt == nil || wire.ExpiresAt.Unix() <= now.UTC().Unix() {
+		return nil, errors.New("auth: managed sso token expired")
+	}
+	if wire.IssuedAt == nil {
+		return nil, errors.New("auth: managed sso token missing iat")
+	}
+	lifetime := wire.ExpiresAt.Time.Sub(wire.IssuedAt.Time)
+	if lifetime <= 0 || lifetime > managedSSOMaxLifetime {
+		return nil, errors.New("auth: managed sso token lifetime out of bounds")
+	}
+	out := &ManagedSSOClaims{
+		Email:         wire.Email,
+		FallbackEmail: wire.FallbackEmail,
+		JTI:           wire.ID,
+		IssuedAt:      wire.IssuedAt.Unix(),
+		ExpiresAt:     wire.ExpiresAt.Unix(),
+		TokenUse:      wire.TokenUse,
 	}
 	if wire.NotBefore != nil {
 		out.NotBefore = wire.NotBefore.Unix()

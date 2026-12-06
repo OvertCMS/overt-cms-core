@@ -43,7 +43,7 @@ type webhookStore struct {
 }
 
 const pgWebhookSelectCols = `
-	id, site_id, name, url, secret_encrypted, events, enabled, version, created_by, created_at, updated_at
+	id, site_id, name, url, secret_encrypted, headers_encrypted, header_keys, events, enabled, version, created_by, created_at, updated_at
 `
 
 const pgWebhookDeliverySelectCols = `
@@ -61,15 +61,19 @@ func (w *webhookStore) Create(ctx context.Context, wh *domain.Webhook) error {
 	if err != nil {
 		return fmt.Errorf("postgres: marshal webhook events: %w", err)
 	}
+	headerKeysJSON, err := json.Marshal(wh.HeaderKeys)
+	if err != nil {
+		return fmt.Errorf("postgres: marshal webhook header keys: %w", err)
+	}
 	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	_, err = w.pool.Exec(qctx, `
 		INSERT INTO webhooks (
-			id, site_id, name, url, secret_encrypted, events, enabled, version, created_by, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11)
+			id, site_id, name, url, secret_encrypted, headers_encrypted, header_keys, events, enabled, version, created_by, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11, $12, $13)
 	`,
-		wh.ID, wh.SiteID, wh.Name, wh.URL, wh.SecretEncrypted, eventsJSON,
+		wh.ID, wh.SiteID, wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, headerKeysJSON, eventsJSON,
 		wh.Enabled, wh.Version, wh.CreatedBy, truncMicros(wh.CreatedAt), truncMicros(wh.UpdatedAt),
 	)
 	return mapPGErr(err)
@@ -171,6 +175,21 @@ func (w *webhookStore) RotateSecretEncrypted(ctx context.Context, id, expectedOl
 	return tag.RowsAffected() > 0, nil
 }
 
+func (w *webhookStore) RotateHeadersEncrypted(ctx context.Context, id, expectedOldEnc, newEnc string, now time.Time) (bool, error) {
+	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	tag, err := w.pool.Exec(qctx, `
+		UPDATE webhooks
+		SET headers_encrypted = $1, updated_at = $2
+		WHERE id = $3 AND headers_encrypted = $4
+	`, newEnc, now.UTC(), id, expectedOldEnc)
+	if err != nil {
+		return false, mapPGErr(err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 func (w *webhookStore) Update(ctx context.Context, wh *domain.Webhook) error {
 	if wh == nil {
 		return errors.New("postgres: webhook must not be nil")
@@ -180,15 +199,19 @@ func (w *webhookStore) Update(ctx context.Context, wh *domain.Webhook) error {
 	if err != nil {
 		return fmt.Errorf("postgres: marshal webhook events: %w", err)
 	}
+	headerKeysJSON, err := json.Marshal(wh.HeaderKeys)
+	if err != nil {
+		return fmt.Errorf("postgres: marshal webhook header keys: %w", err)
+	}
 	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	tag, err := w.pool.Exec(qctx, `
 		UPDATE webhooks
-		SET name = $1, url = $2, secret_encrypted = $3, events = $4::jsonb, enabled = $5, version = version + 1, updated_at = $6
-		WHERE site_id = $7 AND id = $8
+		SET name = $1, url = $2, secret_encrypted = $3, headers_encrypted = $4, header_keys = $5::jsonb, events = $6::jsonb, enabled = $7, version = version + 1, updated_at = $8
+		WHERE site_id = $9 AND id = $10
 	`,
-		wh.Name, wh.URL, wh.SecretEncrypted, eventsJSON, wh.Enabled,
+		wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, headerKeysJSON, eventsJSON, wh.Enabled,
 		truncMicros(wh.UpdatedAt), wh.SiteID, wh.ID,
 	)
 	if err != nil {
@@ -213,6 +236,10 @@ func (w *webhookStore) UpdateWithVersion(ctx context.Context, wh *domain.Webhook
 	if err != nil {
 		return fmt.Errorf("postgres: marshal webhook events: %w", err)
 	}
+	headerKeysJSON, err := json.Marshal(wh.HeaderKeys)
+	if err != nil {
+		return fmt.Errorf("postgres: marshal webhook header keys: %w", err)
+	}
 	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -224,10 +251,10 @@ func (w *webhookStore) UpdateWithVersion(ctx context.Context, wh *domain.Webhook
 
 	tag, err := tx.Exec(qctx, `
 		UPDATE webhooks
-		SET name = $1, url = $2, secret_encrypted = $3, events = $4::jsonb, enabled = $5, version = version + 1, updated_at = $6
-		WHERE site_id = $7 AND id = $8 AND version = $9
+		SET name = $1, url = $2, secret_encrypted = $3, headers_encrypted = $4, header_keys = $5::jsonb, events = $6::jsonb, enabled = $7, version = version + 1, updated_at = $8
+		WHERE site_id = $9 AND id = $10 AND version = $11
 	`,
-		wh.Name, wh.URL, wh.SecretEncrypted, eventsJSON, wh.Enabled,
+		wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, headerKeysJSON, eventsJSON, wh.Enabled,
 		truncMicros(wh.UpdatedAt), wh.SiteID, wh.ID, expectedVersion,
 	)
 	if err != nil {
@@ -267,14 +294,21 @@ func (w *webhookStore) Delete(ctx context.Context, siteID, id string) error {
 
 func scanPGWebhook(row pgx.Row) (*domain.Webhook, error) {
 	var (
-		wh         domain.Webhook
-		eventsJSON []byte
+		wh             domain.Webhook
+		headerKeysJSON []byte
+		eventsJSON     []byte
 	)
 	if err := row.Scan(
 		&wh.ID, &wh.SiteID, &wh.Name, &wh.URL, &wh.SecretEncrypted,
+		&wh.HeadersEncrypted, &headerKeysJSON,
 		&eventsJSON, &wh.Enabled, &wh.Version, &wh.CreatedBy, &wh.CreatedAt, &wh.UpdatedAt,
 	); err != nil {
 		return nil, mapPGErr(err)
+	}
+	if len(headerKeysJSON) > 0 {
+		if err := json.Unmarshal(headerKeysJSON, &wh.HeaderKeys); err != nil {
+			return nil, fmt.Errorf("postgres: unmarshal webhook header keys: %w", err)
+		}
 	}
 	if err := json.Unmarshal(eventsJSON, &wh.Events); err != nil {
 		return nil, fmt.Errorf("postgres: unmarshal webhook events: %w", err)
