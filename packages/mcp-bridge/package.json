@@ -10,7 +10,7 @@
     "access": "public"
   },
   "bin": {
-    "overtcms-mcp": "./bin/overtcms-mcp.mjs"
+    "overtcms-mcp": "bin/overtcms-mcp.mjs"
   },
   "files": [
     "bin/",
@@ -36,7 +36,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/OvertCMS/overt-cms-core.git",
+    "url": "git+https://github.com/OvertCMS/overt-cms-core.git",
     "directory": "packages/mcp-bridge"
   }
 }
