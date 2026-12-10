@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.OvertCMS/overt-cms-core",
+  "title": "OvertCMS",
+  "description": "Create CMS projects, design schemas, publish content, manage SEO/llms.txt, and deploy live sites.",
+  "version": "0.3.0",
+  "websiteUrl": "https://overtcms.com",
+  "repository": {
+    "url": "https://github.com/OvertCMS/overt-cms-core",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.overtcms.com/mcp"
+    }
+  ]
+}

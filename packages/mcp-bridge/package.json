@@ -1,9 +1,14 @@
 {
   "name": "@overtcms/mcp",
   "version": "0.1.0",
-  "description": "Zero-dependency stdio-to-Streamable-HTTP MCP bridge for local and self-hosted OvertCMS instances.",
+  "description": "Zero-dependency stdio-to-Streamable-HTTP MCP bridge for local and self-hosted OvertCMS instances (Node.js and Bun).",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "OvertCMS",
+  "homepage": "https://overtcms.com",
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "overtcms-mcp": "./bin/overtcms-mcp.mjs"
   },
@@ -12,7 +17,8 @@
     "README.md"
   ],
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=18.0.0",
+    "bun": ">=1.0.0"
   },
   "scripts": {
     "test": "node --test test/bridge.test.mjs"
@@ -22,8 +28,12 @@
     "mcp",
     "model-context-protocol",
     "cms",
-    "headless-cms"
+    "headless-cms",
+    "bun"
   ],
+  "bugs": {
+    "url": "https://github.com/OvertCMS/overt-cms-core/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/OvertCMS/overt-cms-core.git",

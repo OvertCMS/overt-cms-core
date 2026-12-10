@@ -1,8 +1,10 @@
 # `@overtcms/mcp`
 
-Zero-dependency stdio-to-Streamable-HTTP MCP bridge for local and self-hosted OvertCMS deployments.
+Zero-dependency stdio-to-Streamable-HTTP MCP bridge for local and self-hosted OvertCMS deployments. Works with **Node.js (>= 18)** and **Bun (>= 1.0)**.
 
-## Usage
+> **Using OvertCMS Managed Cloud?** You do not need this package — connect directly to `https://mcp.overtcms.com/mcp` with OAuth 2.1.
+
+## Usage (Node.js / `npx`)
 
 ```json
 {
@@ -10,6 +12,23 @@ Zero-dependency stdio-to-Streamable-HTTP MCP bridge for local and self-hosted Ov
     "overtcms": {
       "command": "npx",
       "args": ["-y", "@overtcms/mcp"],
+      "env": {
+        "OVERTCMS_URL": "http://localhost:8080",
+        "OVERTCMS_API_KEY": "ocms_live_..."
+      }
+    }
+  }
+}
+```
+
+## Usage (Bun / `bunx`)
+
+```json
+{
+  "mcpServers": {
+    "overtcms": {
+      "command": "bunx",
+      "args": ["--bun", "@overtcms/mcp"],
       "env": {
         "OVERTCMS_URL": "http://localhost:8080",
         "OVERTCMS_API_KEY": "ocms_live_..."

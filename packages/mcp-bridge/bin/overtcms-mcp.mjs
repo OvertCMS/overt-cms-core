@@ -9,6 +9,26 @@
 
 import readline from "node:readline";
 
+const VERSION = "0.1.0";
+const cliArg = process.argv[2];
+if (cliArg === "--version" || cliArg === "-v") {
+  process.stdout.write(`${VERSION}\n`);
+  process.exit(0);
+}
+if (cliArg === "--help" || cliArg === "-h") {
+  process.stdout.write(
+    `@overtcms/mcp v${VERSION} — stdio-to-Streamable-HTTP MCP bridge (Node.js & Bun)\n\n` +
+      `Environment variables:\n` +
+      `  OVERTCMS_URL       Base URL of your OvertCMS instance (default: http://localhost:8080)\n` +
+      `  OVERTCMS_API_KEY   Scoped OvertCMS Agent API key (ocms_live_... or ocms_test_...)\n` +
+      `  OVERTCMS_SITE      Optional multi-site slug forwarded as X-OvertCMS-Site\n\n` +
+      `Usage:\n` +
+      `  npx -y @overtcms/mcp\n` +
+      `  bunx --bun @overtcms/mcp\n`
+  );
+  process.exit(0);
+}
+
 const rawUrl = (process.env.OVERTCMS_URL || "http://localhost:8080").trim().replace(/\/+$/, "");
 const mcpUrl = rawUrl.endsWith("/mcp") ? rawUrl : `${rawUrl}/mcp`;
 const apiKey = (process.env.OVERTCMS_API_KEY || process.env.OVERTCMS_TOKEN || "").trim();
@@ -41,7 +61,7 @@ async function forwardMessage(line) {
 
   const headers = {
     "Content-Type": "application/json",
-    Accept: "application/json",
+    Accept: "application/json, text/event-stream",
   };
   if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
@@ -98,4 +118,9 @@ async function forwardMessage(line) {
 let queue = Promise.resolve();
 rl.on("line", (line) => {
   queue = queue.then(() => forwardMessage(line));
+});
+rl.on("close", () => {
+  queue.finally(() => {
+    process.exit(0);
+  });
 });

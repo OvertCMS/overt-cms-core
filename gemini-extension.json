@@ -1,0 +1,10 @@
+{
+  "name": "overtcms",
+  "version": "0.3.0",
+  "description": "Connect Gemini CLI to OvertCMS via OAuth 2.1 MCP to manage projects, schemas, content, SEO/llms.txt, and hosted frontends.",
+  "mcpServers": {
+    "overtcms": {
+      "httpUrl": "https://mcp.overtcms.com/mcp"
+    }
+  }
+}
