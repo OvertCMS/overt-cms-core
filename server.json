@@ -1,10 +1,22 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.OvertCMS/overt-cms-core",
+  "name": "com.overtcms/mcp",
   "title": "OvertCMS",
   "description": "Create CMS projects, design schemas, publish content, manage SEO/llms.txt, and deploy live sites.",
   "version": "0.3.0",
   "websiteUrl": "https://overtcms.com",
+  "icons": [
+    {
+      "src": "https://overtcms.com/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    },
+    {
+      "src": "https://overtcms.com/apple-icon.png",
+      "mimeType": "image/png",
+      "sizes": ["180x180"]
+    }
+  ],
   "repository": {
     "url": "https://github.com/OvertCMS/overt-cms-core",
     "source": "github"
