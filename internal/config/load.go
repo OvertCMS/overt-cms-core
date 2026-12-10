@@ -277,7 +277,11 @@ func LoadWithLookup(args []string, lookup func(string) (string, bool)) (Config, 
 	env.bool("OVERTCMS_MANAGED_MODE", &cfg.ManagedMode)
 	env.strTrim("OVERTCMS_MANAGED_PLAN", &cfg.ManagedPlan)
 	env.strTrim("OVERTCMS_MANAGED_DASHBOARD_URL", &cfg.ManagedDashboardURL)
+	env.str("OVERTCMS_MANAGED_BRIDGE_SECRET", &cfg.ManagedBridgeSecret)
+	env.strTrim("OVERTCMS_MANAGED_PROJECT_ID", &cfg.ManagedProjectID)
 	env.int("OVERTCMS_MAX_USERS", &cfg.MaxUsers)
+	env.bool("OVERTCMS_MCP_OAUTH_ENABLED", &cfg.MCPOAuthEnabled)
+	env.strTrim("OVERTCMS_MCP_OAUTH_ISSUER", &cfg.MCPOAuthIssuer)
 
 	if env.err != nil {
 		return Config{}, env.err

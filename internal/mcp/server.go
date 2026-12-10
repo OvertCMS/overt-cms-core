@@ -24,13 +24,28 @@ import (
 )
 
 const (
-	// ProtocolVersion is the MCP Streamable HTTP protocol version advertised on initialize.
+	// ProtocolVersion is the default MCP Streamable HTTP protocol version advertised on initialize.
 	ProtocolVersion = "2025-03-26"
 	// MaxMCPDefaultBodyBytes bounds all standard JSON-RPC MCP requests (1 MiB).
 	MaxMCPDefaultBodyBytes int64 = 1 << 20 // 1 MiB
 	// MaxMCPRequestBodyBytes bounds base64 direct media upload payloads for cms_upload_media ONLY.
 	MaxMCPRequestBodyBytes int64 = 36 << 20 // 36 MiB
 )
+
+var supportedProtocolVersions = map[string]bool{
+	"2025-03-26": true,
+	"2025-06-18": true,
+	"2025-11-25": true,
+	"2026-07-28": true,
+}
+
+func negotiateProtocolVersion(requested string) string {
+	v := strings.TrimSpace(requested)
+	if supportedProtocolVersions[v] {
+		return v
+	}
+	return ProtocolVersion
+}
 
 // CallerExtractor extracts the authenticated Agent API key from r. It may return nil only when
 // auth is disabled (OVERTCMS_AUTH_REQUIRED=false); otherwise ServeHTTP rejects the request.
@@ -71,10 +86,20 @@ type rpcError struct {
 	Data    any    `json:"data,omitempty"`
 }
 
+type toolAnnotations struct {
+	Title           string `json:"title,omitempty"`
+	ReadOnlyHint    bool   `json:"readOnlyHint"`
+	DestructiveHint bool   `json:"destructiveHint"`
+	IdempotentHint  bool   `json:"idempotentHint"`
+	OpenWorldHint   bool   `json:"openWorldHint"`
+}
+
 type toolDefinition struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
+	Name        string           `json:"name"`
+	Title       string           `json:"title,omitempty"`
+	Description string           `json:"description"`
+	InputSchema map[string]any   `json:"inputSchema"`
+	Annotations *toolAnnotations `json:"annotations,omitempty"`
 }
 
 type toolCallParams struct {
@@ -92,9 +117,20 @@ type toolCallResult struct {
 	IsError bool          `json:"isError"`
 }
 
-// ServeHTTP handles Streamable HTTP JSON-RPC 2.0 MCP requests on POST /mcp.
+// ServeHTTP handles Streamable HTTP JSON-RPC 2.0 MCP requests on /mcp.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	setMCPCORSHeaders(w)
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method == http.MethodDelete {
+		// Stateless Streamable HTTP: acknowledge session termination cleanly.
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST, DELETE, OPTIONS")
 		httpx.WriteError(w, domain.ErrMethodNotAllowed("MCP endpoint requires POST"))
 		return
 	}
@@ -236,8 +272,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch req.Method {
 	case "initialize":
+		var initParams struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		if len(req.Params) > 0 {
+			_ = json.Unmarshal(req.Params, &initParams)
+		}
+		negotiated := negotiateProtocolVersion(initParams.ProtocolVersion)
+		if hdrVer := strings.TrimSpace(r.Header.Get("Mcp-Protocol-Version")); initParams.ProtocolVersion == "" && hdrVer != "" {
+			negotiated = negotiateProtocolVersion(hdrVer)
+		}
+		w.Header().Set("Mcp-Protocol-Version", negotiated)
 		writeRPCResult(w, req.ID, map[string]any{
-			"protocolVersion": ProtocolVersion,
+			"protocolVersion": negotiated,
 			"capabilities": map[string]any{
 				"tools": map[string]any{},
 			},
@@ -245,6 +292,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"name":    "overt-cms-core",
 				"version": s.engine.Version(),
 			},
+			"instructions": "OvertCMS Core MCP server. Always call cms_get_context first to inspect existing post types, schemas, field writing instructions, and site settings before creating or editing entries. Use cms_manage_schema for content models, cms_create_entry / cms_batch_entries for content, cms_upload_media for images/files, and cms_manage_visibility for robots.txt, sitemap.xml, and llms.txt. Keep frontend sites connected to the OvertCMS Delivery API (/delivery/v1).",
 		})
 	case "ping", "notifications/initialized":
 		writeRPCResult(w, req.ID, map[string]any{})
@@ -1658,11 +1706,27 @@ func (s *Server) callTool(ctx context.Context, key *domain.APIKey, name string, 
 	}
 }
 
+func setMCPCORSHeaders(w http.ResponseWriter) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id, X-OvertCMS-Site, X-OvertCMS-Bridge-Token")
+	w.Header().Set("Access-Control-Expose-Headers", "WWW-Authenticate, Mcp-Protocol-Version, Mcp-Session-Id")
+}
+
 func buildToolCatalog(key *domain.APIKey) []toolDefinition {
+	roAnn := func(title string) *toolAnnotations {
+		return &toolAnnotations{Title: title, ReadOnlyHint: true, DestructiveHint: false, IdempotentHint: true, OpenWorldHint: false}
+	}
+	rwAnn := func(title string, destructive, idempotent, openWorld bool) *toolAnnotations {
+		return &toolAnnotations{Title: title, ReadOnlyHint: false, DestructiveHint: destructive, IdempotentHint: idempotent, OpenWorldHint: openWorld}
+	}
+
 	tools := []toolDefinition{
 		{
 			Name:        "cms_get_context",
+			Title:       "Get CMS Site Context & Schema Overview",
 			Description: "Return site metadata, editorial instruction, active schemaVersion/schemaFingerprint, accessible post types, and reusable components.",
+			Annotations: roAnn("Get CMS Site Context & Schema Overview"),
 			InputSchema: map[string]any{
 				"type":       "object",
 				"properties": map[string]any{},
@@ -1670,7 +1734,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		},
 		{
 			Name:        "cms_get_post_type_schema",
+			Title:       "Get Collection Schema & Field Rules",
 			Description: "Return the full field schema, instructions, constraints, reference search endpoints, and referenced components for one post type.",
+			Annotations: roAnn("Get Collection Schema & Field Rules"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1681,7 +1747,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		},
 		{
 			Name:        "cms_search_reference_options",
+			Title:       "Search Relation Field Options",
 			Description: "Search eligible target entries for a reference field with accent/case-folded matching and cursor pagination.",
+			Annotations: roAnn("Search Relation Field Options"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1697,7 +1765,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		},
 		{
 			Name:        "cms_query_entries",
+			Title:       "Query & Filter Content Entries",
 			Description: "List and filter entries for a post type using cursor pagination.",
+			Annotations: roAnn("Query & Filter Content Entries"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1716,7 +1786,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		},
 		{
 			Name:        "cms_get_entry",
+			Title:       "Get Entry or Version Diff",
 			Description: "Fetch a single entry by ID or slug, or diff two historical versions when diffFromVersion and diffToVersion are provided.",
+			Annotations: roAnn("Get Entry or Version Diff"),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1732,7 +1804,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		},
 		{
 			Name:        "cms_create_entry",
+			Title:       "Create Draft, Published, or Scheduled Entry",
 			Description: "Create a new entry (draft, published, or scheduled) or validate with dryRun=true.",
+			Annotations: rwAnn("Create Draft, Published, or Scheduled Entry", false, false, false),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1754,7 +1828,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		},
 		{
 			Name:        "cms_update_entry",
+			Title:       "Update Entry Fields or Rich HTML Patches",
 			Description: "Partially update an entry with optimistic locking (expectedVersion), clearFields, and surgical rich_html bodyPatches.",
+			Annotations: rwAnn("Update Entry Fields or Rich HTML Patches", false, true, false),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1779,7 +1855,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		},
 		{
 			Name:        "cms_batch_entries",
+			Title:       "Batch Create, Update, or Transition Entries",
 			Description: "Execute up to 50 create/update/publish/schedule/unpublish/archive/trash operations on one post type.",
+			Annotations: rwAnn("Batch Create, Update, or Transition Entries", false, false, false),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1793,7 +1871,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		},
 		{
 			Name:        "cms_transition_entry",
+			Title:       "Publish, Schedule, Unpublish, Archive, or Trash Entry",
 			Description: "Transition an entry lifecycle state: publish, schedule, unpublish, archive, trash, or restore.",
+			Annotations: rwAnn("Publish, Schedule, Unpublish, Archive, or Trash Entry", true, false, false),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1815,7 +1895,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		},
 		{
 			Name:        "cms_upload_media",
+			Title:       "Upload Media Asset",
 			Description: "Upload a media asset by SSRF-safe URL sideload (url) or direct base64 bytes (dataBase64).",
+			Annotations: rwAnn("Upload Media Asset", false, false, true),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1840,7 +1922,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 	if hasSchemaWrite(key) {
 		tools = append(tools, toolDefinition{
 			Name:        "cms_manage_schema",
+			Title:       "Create, Update, or Delete Collections & Components",
 			Description: "Create, update, or delete reusable components and post types (requires schema:write scope).",
+			Annotations: rwAnn("Create, Update, or Delete Collections & Components", true, false, false),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1878,7 +1962,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		tools = append(tools,
 			toolDefinition{
 				Name:        "cms_manage_site",
+				Title:       "Read or Update Site Settings & Locales",
 				Description: "Read or update site settings including name, baseUrl, timezone, locales, defaultLocale, and editorial AI instruction (requires site:write scope; security control-plane fields are excluded).",
+				Annotations: rwAnn("Read or Update Site Settings & Locales", false, true, false),
 				InputSchema: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -1898,7 +1984,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 			},
 			toolDefinition{
 				Name:        "cms_manage_visibility",
+				Title:       "Manage SEO & AEO Visibility",
 				Description: "Read, update, or preview site technical SEO & AEO visibility settings (robots.txt, sitemap.xml, RSS, llms.txt, llms-full.txt, AI crawlers, OG/logo media asset IDs, JSON-LD identity, and per-model rules; requires site:write scope).",
+				Annotations: rwAnn("Manage SEO & AEO Visibility", false, true, false),
 				InputSchema: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -1915,7 +2003,9 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 			},
 			toolDefinition{
 				Name:        "cms_manage_redirects",
+				Title:       "Manage HTTP Redirect Rules",
 				Description: "List, create/upsert, or delete site HTTP redirect rules (301, 302, 307, 308; requires site:write scope).",
+				Annotations: rwAnn("Manage HTTP Redirect Rules", true, true, false),
 				InputSchema: map[string]any{
 					"type": "object",
 					"properties": map[string]any{

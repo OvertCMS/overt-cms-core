@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/OvertCMS/overt-cms-core/internal/auth"
 	"github.com/OvertCMS/overt-cms-core/internal/config"
 	"github.com/OvertCMS/overt-cms-core/internal/core"
 	"github.com/OvertCMS/overt-cms-core/internal/domain"
@@ -83,6 +84,15 @@ func run(args []string) int {
 			return 1
 		}
 		return 0
+	case "create-delivery-key":
+		if err := runCreateDeliveryKey(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			fmt.Fprintf(os.Stderr, "overtcms create-delivery-key error: %v\n", err)
+			return 1
+		}
+		return 0
 	case "rotate-secrets":
 		if err := runRotateSecrets(args[1:]); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
@@ -143,7 +153,8 @@ Commands:
   migrate   Run database migrations and exit
   export          Export a site's schema, media metadata, entries, and redirects as portable NDJSON
   import          Import a portable NDJSON archive into a site (supports --dry-run)
-  reset-password  Break-glass password (and optional MFA) reset for a local user
+  reset-password      Break-glass password (and optional MFA) reset for a local user
+  create-delivery-key Mint a read-only Delivery API key (public_read / delivery:read) for a frontend client
   rotate-secrets  Re-encrypt TOTP and webhook secrets from OVERTCMS_PREVIOUS_SECRET_KEY to OVERTCMS_SECRET_KEY
   codegen         Generate TypeScript types from a site schema (file, remote URL, or local DB)
   schema          Declarative GitOps schema sync: pull, diff, or apply a JSON schema file
@@ -782,6 +793,129 @@ Usage:
 		fmt.Println("Two-factor authentication (TOTP & passkeys) cleared.")
 	}
 	fmt.Println("All active sessions revoked.")
+	return nil
+}
+
+func runCreateDeliveryKey(args []string) error {
+	if hasHelpFlag(args) {
+		fmt.Fprintln(os.Stderr, `Mint a strictly read-only Delivery API key (preset=public_read, scope=delivery:read) for a hosted or external frontend client.
+
+Usage:
+  overtcms create-delivery-key [--name <label>] [--site <slug>] [--json] [database flags]`)
+		return flag.ErrHelp
+	}
+	var (
+		name      string
+		siteSlug  string
+		jsonOut   bool
+		remaining []string
+	)
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			if i+1 < len(args) {
+				remaining = append(remaining, args[i:]...)
+			}
+			break
+		}
+		switch {
+		case arg == "--name" || arg == "-name":
+			v, fErr := nextFlagValue(args, arg, &i, false)
+			if fErr != nil {
+				return fErr
+			}
+			name = v
+		case strings.HasPrefix(arg, "--name=") || strings.HasPrefix(arg, "-name="):
+			v, fErr := equalFlagValue(arg)
+			if fErr != nil {
+				return fErr
+			}
+			name = v
+		case arg == "--site" || arg == "-site":
+			v, fErr := nextFlagValue(args, arg, &i, false)
+			if fErr != nil {
+				return fErr
+			}
+			siteSlug = v
+		case strings.HasPrefix(arg, "--site=") || strings.HasPrefix(arg, "-site="):
+			v, fErr := equalFlagValue(arg)
+			if fErr != nil {
+				return fErr
+			}
+			siteSlug = v
+		case arg == "--json" || arg == "-json" || strings.HasPrefix(arg, "--json=") || strings.HasPrefix(arg, "-json="):
+			_, b, _, pErr := parseBoolFlag(arg)
+			if pErr != nil {
+				return pErr
+			}
+			jsonOut = b
+		default:
+			remaining = append(remaining, arg)
+		}
+	}
+	if strings.TrimSpace(name) == "" {
+		name = "Hosted Client Delivery Key"
+	}
+
+	cfg, err := config.LoadWithLookup(remaining, os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(siteSlug) == "" {
+		siteSlug = cfg.DefaultSiteSlug
+	}
+	if strings.TrimSpace(siteSlug) == "" {
+		siteSlug = "default"
+	}
+	logger := cfg.NewLogger(os.Stderr)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	if err := st.Migrate(ctx); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	engine, err := core.NewEngineWithError(st, cfg, logger)
+	if err != nil {
+		return fmt.Errorf("init engine: %w", err)
+	}
+	defer func() { _ = engine.Close() }()
+
+	if _, _, err := engine.BootstrapDefaultSite(ctx); err != nil {
+		return fmt.Errorf("bootstrap default site: %w", err)
+	}
+
+	res, err := engine.CreateAPIKey(ctx, siteSlug, domain.Actor{
+		Kind: domain.ActorKindSystem,
+		ID:   "cli:create-delivery-key",
+		Name: "CLI Delivery Key Provisioner",
+	}, core.CreateAPIKeyInput{
+		Name:   name,
+		Preset: auth.PresetPublicRead,
+		Scopes: []string{auth.ScopeDeliveryRead},
+	})
+	if err != nil {
+		return err
+	}
+	out := map[string]any{
+		"keyId":        res.APIKey.ID,
+		"name":         res.APIKey.Name,
+		"prefix":       res.APIKey.KeyPrefix,
+		"preset":       res.APIKey.Preset,
+		"siteSlug":     siteSlug,
+		"plaintextKey": res.PlaintextKey,
+	}
+	if jsonOut {
+		enc := json.NewEncoder(os.Stdout)
+		return enc.Encode(out) //nolint:gosec // intentional CLI --json output of newly minted read-only delivery key
+	}
+	fmt.Printf("Created read-only Delivery API key %q (%s) for site %q\n", res.APIKey.Name, res.APIKey.ID, siteSlug)
+	fmt.Printf("Delivery API Key (shown once): %s\n", res.PlaintextKey)
 	return nil
 }
 

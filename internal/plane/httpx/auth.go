@@ -321,35 +321,137 @@ func AdminActorFromRequest(r *http.Request) domain.Actor {
 
 // --- Agent Plane Security Middleware ---
 
-// RequireAgentAPIKey authenticates Agent Plane requests strictly via Bearer API keys (ocms_...).
+// MCPTokenRevocationChecker optionally checks whether a self-hosted MCP OAuth grant ID has been revoked.
+type MCPTokenRevocationChecker func(grantID string) bool
+
+// RequireAgentAPIKey authenticates Agent Plane requests via scoped API keys (ocms_...),
+// short-lived Managed Cloud delegated bridge JWTs (ONLY when OVERTCMS_MANAGED_BRIDGE_SECRET is configured),
+// or self-hosted MCP OAuth 2.1 access tokens (ONLY when OVERTCMS_MCP_OAUTH_ENABLED=true).
 // Human JWTs and browser cookies are unconditionally rejected on the Agent Plane.
 func RequireAgentAPIKey(engine *core.Engine) func(http.Handler) http.Handler {
+	return RequireAgentAPIKeyWithOAuth(engine, nil)
+}
+
+// RequireAgentAPIKeyWithOAuth is identical to RequireAgentAPIKey with an optional revocation checker for self-hosted MCP OAuth tokens.
+func RequireAgentAPIKeyWithOAuth(engine *core.Engine, isGrantRevoked MCPTokenRevocationChecker) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cfg := engine.Config()
+
+			// 1. Control-Plane -> Core 60s Delegated Bridge JWT (disabled by default for self-hosted).
+			if cfg.ManagedBridgeSecret != "" {
+				if bridgeTok := strings.TrimSpace(r.Header.Get("X-OvertCMS-Bridge-Token")); bridgeTok != "" {
+					claims, err := auth.VerifyManagedBridgeToken(bridgeTok, []byte(cfg.ManagedBridgeSecret), cfg.ManagedProjectID, time.Now().UTC())
+					if err != nil {
+						WriteError(w, domain.ErrUnauthorizedCode("invalid_bridge_token", err.Error()))
+						return
+					}
+					site, sErr := engine.GetSite(r.Context(), ResolveSiteSlug(r, engine))
+					if sErr != nil {
+						WriteError(w, sErr)
+						return
+					}
+					actorName := strings.TrimSpace(claims.Email)
+					if actorName == "" {
+						actorName = claims.Subject
+					}
+					if c := strings.TrimSpace(claims.Client); c != "" {
+						actorName = fmt.Sprintf("%s (%s)", actorName, c)
+					}
+					synthKey := &domain.APIKey{
+						ID:     claims.Subject,
+						SiteID: site.ID,
+						Name:   actorName,
+						Preset: "managed_bridge",
+						Scopes: claims.Scopes,
+					}
+					actor := domain.Actor{Kind: domain.ActorKindMCP, ID: claims.Subject, Name: actorName}
+					ctx := context.WithValue(r.Context(), apiKeyCtxKey, synthKey)
+					ctx = core.WithAPIKey(ctx, synthKey)
+					ctx = core.WithActor(ctx, actor)
+					next.ServeHTTP(w, r.WithContext(ctx))
+					return
+				}
+			}
+
+			emitOAuthChallenge := func() {
+				if cfg.MCPOAuthEnabled && (r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/")) {
+					issuer := ResolveMCPOAuthIssuer(r, cfg)
+					w.Header().Set("Access-Control-Allow-Origin", "*")
+					w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource"`, issuer))
+					w.Header().Set("Access-Control-Expose-Headers", "WWW-Authenticate, Mcp-Protocol-Version, Mcp-Session-Id")
+				}
+			}
+
 			token, hasBearer := BearerToken(r)
 			if !hasBearer {
 				// Reject cookie-based human auth attempts even if AuthRequired is false.
 				if _, err := r.Cookie(CookieAccessToken); err == nil {
+					emitOAuthChallenge()
 					WriteError(w, domain.ErrUnauthorizedCode("invalid_api_key", "cookies are not accepted on the Agent Plane; use Authorization: Bearer ocms_..."))
 					return
 				}
-				if !engine.Config().AuthRequired {
+				if !cfg.AuthRequired {
 					ctx := core.WithActor(withAnonymousAccess(r.Context()), AgentActorFromRequest(r))
 					next.ServeHTTP(w, r.WithContext(ctx))
 					return
 				}
+				emitOAuthChallenge()
 				WriteError(w, domain.ErrUnauthorizedCode("invalid_api_key", "Authorization: Bearer ocms_... API key required"))
+				return
+			}
+
+			// 2. Opt-in Self-Hosted MCP OAuth 2.1 Bearer token (ovt_mcp_...).
+			if cfg.MCPOAuthEnabled && auth.IsSelfHostedMCPToken(token) && (r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/")) {
+				expectedResource := ResolveMCPOAuthIssuer(r, cfg) + "/mcp"
+				claims, err := auth.VerifySelfHostedMCPToken(token, []byte(cfg.SecretKey), expectedResource, time.Now().UTC())
+				if err != nil {
+					emitOAuthChallenge()
+					WriteError(w, domain.ErrUnauthorizedCode("invalid_token", "invalid or expired MCP OAuth access token"))
+					return
+				}
+				if isGrantRevoked != nil && claims.GrantID != "" && isGrantRevoked(claims.GrantID) {
+					emitOAuthChallenge()
+					WriteError(w, domain.ErrUnauthorizedCode("token_revoked", "MCP OAuth grant has been revoked"))
+					return
+				}
+				site, sErr := engine.GetSite(r.Context(), ResolveSiteSlug(r, engine))
+				if sErr != nil {
+					WriteError(w, sErr)
+					return
+				}
+				actorName := strings.TrimSpace(claims.Email)
+				if actorName == "" {
+					actorName = claims.Subject
+				}
+				if c := strings.TrimSpace(claims.Client); c != "" {
+					actorName = fmt.Sprintf("%s (%s)", actorName, c)
+				}
+				synthKey := &domain.APIKey{
+					ID:     claims.Subject,
+					SiteID: site.ID,
+					Name:   actorName,
+					Preset: "mcp_oauth",
+					Scopes: claims.Scopes,
+				}
+				actor := domain.Actor{Kind: domain.ActorKindMCP, ID: claims.Subject, Name: actorName}
+				ctx := context.WithValue(r.Context(), apiKeyCtxKey, synthKey)
+				ctx = core.WithAPIKey(ctx, synthKey)
+				ctx = core.WithActor(ctx, actor)
+				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
 
 			// Reject human JWTs or any non-API-key Bearer token on the Agent Plane.
 			if !auth.IsAPIKeyPrefix(token) {
+				emitOAuthChallenge()
 				WriteError(w, domain.ErrUnauthorizedCode("invalid_api_key", "Agent Plane requires a scoped API key (ocms_...); human tokens are rejected"))
 				return
 			}
 
-			key, err := engine.AuthenticateAPIKey(r.Context(), token, ClientIPForConfig(r, engine.Config()))
+			key, err := engine.AuthenticateAPIKey(r.Context(), token, ClientIPForConfig(r, cfg))
 			if err != nil {
+				emitOAuthChallenge()
 				WriteError(w, err)
 				return
 			}
@@ -378,6 +480,25 @@ func RequireAgentAPIKey(engine *core.Engine) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// ResolveMCPOAuthIssuer resolves the canonical public base URL for self-hosted MCP OAuth metadata and audience checks.
+func ResolveMCPOAuthIssuer(r *http.Request, cfg config.Config) string {
+	if s := strings.TrimRight(strings.TrimSpace(cfg.MCPOAuthIssuer), "/"); s != "" {
+		return s
+	}
+	if s := strings.TrimRight(strings.TrimSpace(cfg.DefaultSiteBaseURL), "/"); s != "" {
+		return s
+	}
+	scheme := "https"
+	if r.TLS == nil {
+		if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
+			scheme = proto
+		} else if strings.HasPrefix(r.Host, "localhost") || strings.HasPrefix(r.Host, "127.0.0.1") {
+			scheme = "http"
+		}
+	}
+	return scheme + "://" + r.Host
 }
 
 // CheckAgentScope verifies that the authenticated Agent API key grants requiredScope.

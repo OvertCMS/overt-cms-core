@@ -242,6 +242,35 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      },
+      "delete": {
+        "operationId": "agentMCPCloseSession",
+        "tags": [
+          "MCP"
+        ],
+        "summary": "Close stateless MCP Streamable HTTP session",
+        "description": "Acknowledges stateless Streamable HTTP MCP session termination with HTTP 204.",
+        "responses": {
+          "204": {
+            "description": "Session closed"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "options": {
+        "operationId": "agentMCPPreflight",
+        "tags": [
+          "MCP"
+        ],
+        "summary": "CORS preflight for Streamable HTTP MCP endpoint",
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "CORS preflight accepted"
+          }
+        }
       }
     },
     "/agent/v1/schema": {

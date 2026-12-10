@@ -126,16 +126,29 @@ func RegisterRoutes(r chi.Router, engine *core.Engine) {
 		return httpx.APIKeyFromContext(req.Context())
 	})
 
+	// Optional Self-Hosted OAuth 2.1 for /mcp (disabled by default; enable via OVERTCMS_MCP_OAUTH_ENABLED=true).
+	var shOAuth *mcp.SelfHostedOAuth
+	var revokeCheck httpx.MCPTokenRevocationChecker
+	if engine != nil && engine.Config().MCPOAuthEnabled {
+		shOAuth = mcp.NewSelfHostedOAuth(engine)
+		revokeCheck = shOAuth.IsGrantRevoked
+		shOAuth.RegisterRoutes(r)
+	}
+
+	// Stateless Streamable HTTP CORS preflight on /mcp (public so browser MCP clients can negotiate headers).
+	r.Options("/mcp", mcpServer.ServeHTTP)
+
 	// Authenticated Agent API routes (/agent/v1/... and /mcp).
 	r.Group(func(authed chi.Router) {
-		authed.Use(httpx.RequireAgentAPIKey(engine))
+		authed.Use(httpx.RequireAgentAPIKeyWithOAuth(engine, revokeCheck))
 
 		// Standard Agent API routes (DefaultAPITimeout).
 		authed.Group(func(std chi.Router) {
 			std.Use(httpx.RequestTimeout(httpx.DefaultAPITimeout))
 
-			// Native 11-Tool Streamable HTTP MCP Server (same API key auth, IP allowlist, RPM/daily caps, kill switch).
+			// Native 14-Tool Streamable HTTP MCP Server (same API key auth, bridge JWT, or opt-in OAuth 2.1).
 			std.Post("/mcp", mcpServer.ServeHTTP)
+			std.Delete("/mcp", mcpServer.ServeHTTP)
 
 			registerAgentInfoRoutes(std, engine)  // routes_discovery.go
 			registerSchemaReadRoutes(std, engine) // routes_schema.go

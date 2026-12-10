@@ -133,8 +133,15 @@ type Config struct {
 	ManagedMode         bool
 	ManagedPlan         string
 	ManagedDashboardURL string
+	ManagedBridgeSecret string `json:"-"`
+	ManagedProjectID    string
 	// MaxUsers optionally caps active CMS seats (0 = unlimited, the default for self-hosted deployments).
 	MaxUsers int
+
+	// MCPOAuthEnabled enables opt-in single-instance OAuth 2.1 for self-hosted /mcp connectors.
+	MCPOAuthEnabled bool
+	// MCPOAuthIssuer optionally pins the public HTTPS base URL for OAuth 2.1 metadata (e.g. https://cms.example.com).
+	MCPOAuthIssuer string
 }
 
 // DefaultTrustedProxyCIDRs returns a copy of the default private/loopback CIDRs
