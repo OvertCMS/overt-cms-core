@@ -47,6 +47,10 @@ OvertCMS ships a hosted, production **Streamable HTTP MCP server** authenticated
 
 ### Quick Setup
 
+- **Agent Skill (`skills.sh` / OpenClaw / Hermes / Claude Code / Codex / Cursor):**
+  ```bash
+  npx skills add OvertCMS/overt-cms-core
+  ```
 - **Claude Code:**
   ```bash
   claude mcp add --transport http overtcms https://mcp.overtcms.com/mcp
@@ -54,6 +58,14 @@ OvertCMS ships a hosted, production **Streamable HTTP MCP server** authenticated
 - **OpenAI Codex CLI:**
   ```bash
   codex mcp add overtcms --url https://mcp.overtcms.com/mcp
+  ```
+- **OpenClaw:**
+  ```bash
+  openclaw mcp add overtcms --url https://mcp.overtcms.com/mcp
+  ```
+- **Hermes Agent:**
+  ```bash
+  hermes mcp add overtcms --url https://mcp.overtcms.com/mcp --auth oauth
   ```
 - **Gemini CLI:**
   ```bash
