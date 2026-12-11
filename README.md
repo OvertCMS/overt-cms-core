@@ -37,6 +37,50 @@
 - **Instruction-First Schemas:** Native `instruction` metadata on Sites, Post Types, Reusable Components, Fields, and Select Options.
 - **Canonical Semantic HTML5 + `<cms-block>`:** Clean HTML5 prose with schema-validated inline custom components—no Portable Text or Gutenberg comment lock-in.
 
+## Connect via MCP (AI Assistants & IDEs)
+
+OvertCMS ships a hosted, production **Streamable HTTP MCP server** authenticated with **OAuth 2.1 + PKCE + CIMD** (25 tools, 4 guided prompts, 1 docs resource), as well as an official stdio bridge (`@overtcms/mcp`) for local/self-hosted instances.
+
+- **Remote MCP Endpoint:** `https://mcp.overtcms.com/mcp`
+- **Official MCP Registry:** `com.overtcms/mcp`
+- **Connector Docs:** [docs.overtcms.com/agents/connectors](https://docs.overtcms.com/agents/connectors)
+
+### Quick Setup
+
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http overtcms https://mcp.overtcms.com/mcp
+  ```
+- **OpenAI Codex CLI:**
+  ```bash
+  codex mcp add overtcms --url https://mcp.overtcms.com/mcp
+  ```
+- **Gemini CLI:**
+  ```bash
+  gemini extensions install https://github.com/OvertCMS/overt-cms-core
+  ```
+- **Cursor / Windsurf / Cline / Zed / Claude Desktop (`mcp.json`):**
+  ```json
+  {
+    "mcpServers": {
+      "overtcms": {
+        "url": "https://mcp.overtcms.com/mcp"
+      }
+    }
+  }
+  ```
+- **Stdio Bridge (for clients that require stdio or self-hosted instances):**
+  ```bash
+  npx -y @overtcms/mcp
+  ```
+
+### Available Tool Groups
+
+- **Cloud & Site Provisioning:** List workspaces and projects, create CMS projects or sandboxes, install starter templates, provision Hosted Frontend Clients, and configure custom domains.
+- **Schema Design:** Inspect and evolve collections, singletons, typed fields, relations, and reusable components with optimistic concurrency checks.
+- **Content & Editorial Workflows:** Search, list, create, update, batch-edit, schedule, publish, unpublish, trash, and restore entries with version history.
+- **Media, SEO & AI Discoverability:** Upload/manage media assets, configure site metadata, manage redirects, and control `llms.txt` visibility.
+
 ## Quickstart
 
 ```bash
