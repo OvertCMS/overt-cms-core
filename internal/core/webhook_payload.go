@@ -26,17 +26,17 @@ const (
 	maxWebhookPayloadTemplateBytes = 32 * 1024
 	defaultWebhookHTTPTimeout      = 15 * time.Second
 	maxWebhookErrorSnippetBytes    = 512
-	rawDataTokenSentinel           = "__OVERTCMS_RAW_DATA_OBJECT__"
-	rawEnvelopeTokenSentinel       = "__OVERTCMS_RAW_ENVELOPE_OBJECT__"
+	rawDataMarker                  = "__OVERTCMS_RAW_DATA_OBJECT__"
+	rawEnvelopeMarker              = "__OVERTCMS_RAW_ENVELOPE_OBJECT__"
 )
 
 var (
-	webhookPlaceholderRe     = regexp.MustCompile(`\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}`)
-	bareRawDataRe            = regexp.MustCompile(`(:\s*|[\[,]\s*)\{\{\s*data\s*\}\}(\s*[,}\]])`)
-	bareRawEnvelopeRe        = regexp.MustCompile(`(:\s*|[\[,]\s*)\{\{\s*envelope\s*\}\}(\s*[,}\]])`)
-	exactRawDataPlaceholder  = regexp.MustCompile(`^\{\{\s*data\s*\}\}$`)
-	exactRawEnvPlaceholder   = regexp.MustCompile(`^\{\{\s*envelope\s*\}\}$`)
-	webhookHTTPDrainLimit    = int64(4096)
+	webhookPlaceholderRe    = regexp.MustCompile(`\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}`)
+	bareRawDataRe           = regexp.MustCompile(`(:\s*|[\[,]\s*)\{\{\s*data\s*\}\}(\s*[,}\]])`)
+	bareRawEnvelopeRe       = regexp.MustCompile(`(:\s*|[\[,]\s*)\{\{\s*envelope\s*\}\}(\s*[,}\]])`)
+	exactRawDataPlaceholder = regexp.MustCompile(`^\{\{\s*data\s*\}\}$`)
+	exactRawEnvPlaceholder  = regexp.MustCompile(`^\{\{\s*envelope\s*\}\}$`)
+	webhookHTTPDrainLimit   = int64(4096)
 )
 
 // prepareTemplateJSON replaces unquoted {{data}} / {{envelope}} object placeholders
@@ -45,8 +45,8 @@ var (
 func prepareTemplateJSON(tpl string) string {
 	out := tpl
 	for {
-		next := bareRawDataRe.ReplaceAllString(out, `$1"`+rawDataTokenSentinel+`"$2`)
-		next = bareRawEnvelopeRe.ReplaceAllString(next, `$1"`+rawEnvelopeTokenSentinel+`"$2`)
+		next := bareRawDataRe.ReplaceAllString(out, `$1"`+rawDataMarker+`"$2`)
+		next = bareRawEnvelopeRe.ReplaceAllString(next, `$1"`+rawEnvelopeMarker+`"$2`)
 		if next == out {
 			break
 		}
@@ -175,13 +175,13 @@ func interpolateWebhookAST(node any, env map[string]any) any {
 		}
 		return res
 	case string:
-		if v == rawDataTokenSentinel || exactRawDataPlaceholder.MatchString(strings.TrimSpace(v)) {
+		if v == rawDataMarker || exactRawDataPlaceholder.MatchString(strings.TrimSpace(v)) {
 			if dataObj, ok := env["data"]; ok && dataObj != nil {
 				return dataObj
 			}
 			return map[string]any{}
 		}
-		if v == rawEnvelopeTokenSentinel || exactRawEnvPlaceholder.MatchString(strings.TrimSpace(v)) {
+		if v == rawEnvelopeMarker || exactRawEnvPlaceholder.MatchString(strings.TrimSpace(v)) {
 			return env
 		}
 		if !strings.Contains(v, "{{") {
