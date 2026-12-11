@@ -1,0 +1,1 @@
+ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS payload_template TEXT NOT NULL DEFAULT '';

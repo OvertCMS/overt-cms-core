@@ -3,16 +3,12 @@ package worker
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -609,7 +605,7 @@ func (w *Worker) processOutbox(ctx context.Context, _ time.Time, stats *RunStats
 						OutboxEventID: ev.ID,
 						EventType:     ev.EventType,
 						RequestURL:    wh.URL,
-						Payload:       ev.Payload,
+						Payload:       core.RenderWebhookPayload(wh.PayloadTemplate, ev.Payload),
 						Status:        domain.WebhookDeliveryStatusPending,
 						Attempts:      0,
 						MaxAttempts:   domain.DefaultWebhookMaxAttempts,
@@ -997,6 +993,11 @@ func (w *Worker) handleClaimedDelivery(ctx context.Context, d domain.WebhookDeli
 	if strings.TrimSpace(wh.URL) != "" {
 		d.RequestURL = wh.URL
 	}
+	// If a previously failed raw-envelope delivery is retried or replayed after a custom
+	// payloadTemplate was configured on the webhook, render it cleanly before sending.
+	if strings.TrimSpace(wh.PayloadTemplate) != "" && core.IsRawOvertCMSEnvelope(d.Payload) {
+		d.Payload = core.RenderWebhookPayload(wh.PayloadTemplate, d.Payload)
+	}
 	attemptNow := w.engine.Now()
 	statusCode, sendErr := w.deliverWebhookHTTP(ctx, &d, secret, customHeaders, attemptNow)
 
@@ -1053,53 +1054,13 @@ func (w *Worker) handleClaimedDelivery(ctx context.Context, d domain.WebhookDeli
 }
 
 func (w *Worker) deliverWebhookHTTP(ctx context.Context, d *domain.WebhookDelivery, secret string, customHeaders map[string]string, now time.Time) (int, error) {
-	if err := validateWebhookTargetURL(d.RequestURL, w.cfg.WebhookAllowPrivateIPs); err != nil {
-		return 0, err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.RequestURL, bytes.NewReader(d.Payload))
-	if err != nil {
-		return 0, err
-	}
-	// Apply user-configured custom headers first so OvertCMS protocol/signature headers always take precedence.
-	for k, v := range customHeaders {
-		lower := strings.ToLower(strings.TrimSpace(k))
-		if lower == "" || lower == "host" || lower == "content-length" || lower == "transfer-encoding" ||
-			lower == "connection" || lower == "content-type" || lower == "user-agent" || strings.HasPrefix(lower, "x-overtcms-") {
-			continue
-		}
-		req.Header.Set(k, v)
-	}
-	ts := strconv.FormatInt(now.UTC().Unix(), 10)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "OvertCMS-Webhook/1.0")
-	req.Header.Set("X-OvertCMS-Signature", ComputeWebhookSignature(secret, ts, d.Payload))
-	req.Header.Set("X-OvertCMS-Event", d.EventType)
-	req.Header.Set("X-OvertCMS-Delivery-ID", d.ID)
-	req.Header.Set("X-OvertCMS-Timestamp", ts)
-
-	resp, err := w.httpClient.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
-	}()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return resp.StatusCode, fmt.Errorf("webhook target returned HTTP %d", resp.StatusCode)
-	}
-	return resp.StatusCode, nil
+	return core.DeliverWebhookHTTP(ctx, w.httpClient, w.cfg.WebhookAllowPrivateIPs, d, secret, customHeaders, now)
 }
 
 // ComputeWebhookSignature computes the canonical "sha256=<hex>" HMAC-SHA-256 signature header
 // over "<timestamp>.<payload>" so the timestamp is cryptographically bound against replay attacks.
 func ComputeWebhookSignature(secret, timestamp string, payload []byte) string {
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = mac.Write([]byte(timestamp))
-	_, _ = mac.Write([]byte("."))
-	_, _ = mac.Write(payload)
-	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	return core.ComputeWebhookSignature(secret, timestamp, payload)
 }
 
 func parseStrictWebhookTimestamp(raw string) (int64, bool) {
@@ -1196,58 +1157,5 @@ func validateWebhookTargetURL(rawURL string, allowPrivate bool) error {
 }
 
 func buildWebhookHTTPClient(allowPrivate bool) *http.Client {
-	dialer := &net.Dialer{
-		Timeout:   10 * time.Second,
-		KeepAlive: 30 * time.Second,
-	}
-	dialContext := func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if allowPrivate {
-			return dialer.DialContext(ctx, network, addr)
-		}
-		host, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, fmt.Errorf("webhook ssrf blocked: invalid addr %q", addr)
-		}
-		if parsedAddr, err := netip.ParseAddr(host); err == nil {
-			if parsedAddr.Zone() != "" || !media.IsPublicIP(parsedAddr.AsSlice()) {
-				return nil, errors.New("webhook ssrf blocked: host resolved to a disallowed IP address")
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(parsedAddr.Unmap().String(), port))
-		}
-		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-		if err != nil || len(ips) == 0 {
-			return nil, fmt.Errorf("webhook dns resolution failed for %q", host)
-		}
-		for _, ipAddr := range ips {
-			if ipAddr.Zone != "" || !media.IsPublicIP(ipAddr.IP) {
-				return nil, errors.New("webhook ssrf blocked: host resolved to a disallowed IP address")
-			}
-		}
-		var lastErr error
-		for _, ipAddr := range ips {
-			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), port))
-			if err == nil {
-				return conn, nil
-			}
-			lastErr = err
-		}
-		return nil, lastErr
-	}
-
-	return &http.Client{
-		Timeout: defaultWebhookHTTPTimeout,
-		Transport: &http.Transport{
-			Proxy:                 nil,
-			DialContext:           dialContext,
-			ForceAttemptHTTP2:     true,
-			MaxIdleConns:          16,
-			MaxIdleConnsPerHost:   webhookDeliveryWorkers,
-			IdleConnTimeout:       30 * time.Second,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ResponseHeaderTimeout: defaultWebhookHTTPTimeout,
-		},
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	return core.BuildWebhookHTTPClient(allowPrivate, webhookDeliveryWorkers)
 }

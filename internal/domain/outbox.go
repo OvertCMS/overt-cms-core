@@ -150,6 +150,7 @@ type Webhook struct {
 	SecretEncrypted  string    `json:"-"`
 	HeadersEncrypted string    `json:"-"`
 	HeaderKeys       []string  `json:"headerKeys,omitempty"`
+	PayloadTemplate  string    `json:"payloadTemplate,omitempty"`
 	Events           []string  `json:"events"`
 	Enabled          bool      `json:"enabled"`
 	Version          int64     `json:"version"`

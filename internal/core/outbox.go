@@ -27,11 +27,12 @@ import (
 
 // CreateWebhookInput configures a new site-scoped outbound webhook subscription.
 type CreateWebhookInput struct {
-	Name    string            `json:"name"`
-	URL     string            `json:"url"`
-	Events  []string          `json:"events"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Enabled *bool             `json:"enabled,omitempty"`
+	Name            string            `json:"name"`
+	URL             string            `json:"url"`
+	Events          []string          `json:"events"`
+	Headers         map[string]string `json:"headers,omitempty"`
+	PayloadTemplate string            `json:"payloadTemplate,omitempty"`
+	Enabled         *bool             `json:"enabled,omitempty"`
 }
 
 // CreateWebhookResult returns the persisted webhook alongside the one-time plaintext signing secret.
@@ -42,12 +43,13 @@ type CreateWebhookResult struct {
 
 // UpdateWebhookInput defines partial PATCH updates for a webhook subscription.
 type UpdateWebhookInput struct {
-	Name         *string            `json:"name,omitempty"`
-	URL          *string            `json:"url,omitempty"`
-	Events       *[]string          `json:"events,omitempty"`
-	Headers      *map[string]string `json:"headers,omitempty"`
-	Enabled      *bool              `json:"enabled,omitempty"`
-	RotateSecret bool               `json:"rotateSecret,omitempty"`
+	Name            *string            `json:"name,omitempty"`
+	URL             *string            `json:"url,omitempty"`
+	Events          *[]string          `json:"events,omitempty"`
+	Headers         *map[string]string `json:"headers,omitempty"`
+	PayloadTemplate *string            `json:"payloadTemplate,omitempty"`
+	Enabled         *bool              `json:"enabled,omitempty"`
+	RotateSecret    bool               `json:"rotateSecret,omitempty"`
 }
 
 // UpdateWebhookResult returns the updated webhook and an optional new signing secret if rotated.
@@ -249,6 +251,10 @@ func (e *Engine) CreateWebhook(ctx context.Context, siteSlug string, actor domai
 	if len(hdrIssues) > 0 {
 		issues = append(issues, hdrIssues...)
 	}
+	payloadTemplate, tplIssue := ValidateWebhookPayloadTemplate(input.PayloadTemplate)
+	if tplIssue != nil {
+		issues = append(issues, *tplIssue)
+	}
 
 	if len(issues) > 0 {
 		return nil, domain.ErrValidation("webhook validation failed", issues...)
@@ -280,6 +286,7 @@ func (e *Engine) CreateWebhook(ctx context.Context, siteSlug string, actor domai
 		SecretEncrypted:  encrypted,
 		HeadersEncrypted: headersEncrypted,
 		HeaderKeys:       headerKeys,
+		PayloadTemplate:  payloadTemplate,
 		Events:           events,
 		Enabled:          enabled,
 		Version:          1,
@@ -400,6 +407,14 @@ func (e *Engine) UpdateWebhook(ctx context.Context, siteSlug, webhookID string, 
 		cleanHeaders, updateHeaderKeys, hdrIssues = validateWebhookHeaders(*input.Headers)
 		if len(hdrIssues) > 0 {
 			issues = append(issues, hdrIssues...)
+		}
+	}
+	if input.PayloadTemplate != nil {
+		tpl, tplIssue := ValidateWebhookPayloadTemplate(*input.PayloadTemplate)
+		if tplIssue != nil {
+			issues = append(issues, *tplIssue)
+		} else {
+			wh.PayloadTemplate = tpl
 		}
 	}
 	if input.Enabled != nil {
@@ -555,6 +570,106 @@ func (e *Engine) ReplayWebhookDelivery(ctx context.Context, siteSlug, webhookID,
 	return d, nil
 }
 
+// TestWebhook sends an immediate synchronous test delivery using the webhook's current URL,
+// custom headers, signing secret, and optional payloadTemplate, persisting the attempt in
+// webhook_deliveries so admins can verify third-party integrations (such as GitHub Actions)
+// without mutating real content.
+func (e *Engine) TestWebhook(ctx context.Context, siteSlug, webhookID string, actor domain.Actor) (*domain.WebhookDelivery, error) {
+	site, err := e.GetSite(ctx, siteSlug)
+	if err != nil {
+		return nil, err
+	}
+	wh, err := e.store.Webhooks().GetByID(ctx, site.ID, webhookID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, domain.ErrNotFound("webhook_not_found", fmt.Sprintf("webhook %q not found", webhookID))
+		}
+		return nil, domain.ErrInternal("failed to load webhook", err)
+	}
+
+	secret, err := e.DecryptWebhookSecretForWebhook(ctx, wh)
+	if err != nil {
+		return nil, domain.ErrInternal("failed to decrypt webhook secret", err)
+	}
+	customHeaders, err := e.DecryptWebhookHeadersForWebhook(ctx, wh)
+	if err != nil {
+		return nil, domain.ErrInternal("failed to decrypt webhook headers", err)
+	}
+
+	now := e.now().UTC()
+	testEventID := domain.NewID()
+	sampleEnvelope := newOutboxEvent(
+		site.ID,
+		"webhook.test",
+		"webhook",
+		wh.ID,
+		map[string]any{
+			"test":        true,
+			"siteSlug":    site.Slug,
+			"webhookId":   wh.ID,
+			"webhookName": wh.Name,
+			"postType":    "sample",
+			"slug":        "webhook-test",
+			"locale":      "en",
+			"status":      "published",
+			"publicUrl":   "/webhook-test",
+		},
+		nil,
+		now,
+	)
+	renderedPayload := RenderWebhookPayload(wh.PayloadTemplate, sampleEnvelope.Payload)
+
+	delivery := &domain.WebhookDelivery{
+		ID:            domain.NewID(),
+		WebhookID:     wh.ID,
+		OutboxEventID: testEventID,
+		EventType:     "webhook.test",
+		RequestURL:    wh.URL,
+		Payload:       renderedPayload,
+		Status:        domain.WebhookDeliveryStatusPending,
+		Attempts:      1,
+		MaxAttempts:   1,
+		NextAttemptAt: now,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+
+	client := BuildWebhookHTTPClient(e.cfg.WebhookAllowPrivateIPs, 2)
+	defer client.CloseIdleConnections()
+
+	statusCode, sendErr := DeliverWebhookHTTP(ctx, client, e.cfg.WebhookAllowPrivateIPs, delivery, secret, customHeaders, now)
+	completedAt := e.now().UTC()
+	delivery.HTTPStatus = statusCode
+	delivery.UpdatedAt = completedAt
+	if sendErr == nil {
+		delivery.Status = domain.WebhookDeliveryStatusDelivered
+		delivery.LastError = ""
+		delivery.DeliveredAt = &completedAt
+	} else {
+		delivery.Status = domain.WebhookDeliveryStatusFailed
+		delivery.LastError = sendErr.Error()
+	}
+
+	if err := e.store.Webhooks().CreateDelivery(ctx, delivery); err != nil {
+		return nil, domain.ErrInternal("failed to record test webhook delivery", err)
+	}
+
+	e.RecordAudit(ctx, AuditEvent{
+		OrganizationID: site.OrganizationID,
+		SiteID:         site.ID,
+		Actor:          actor,
+		Action:         "webhook.tested",
+		ResourceType:   "webhook",
+		ResourceID:     wh.ID,
+		DiffSummary: map[string]any{
+			"deliveryId": delivery.ID,
+			"status":     delivery.Status,
+			"httpStatus": delivery.HTTPStatus,
+		},
+	})
+	return delivery, nil
+}
+
 // DecryptWebhookSecret decrypts an encrypted webhook signing secret for the async worker plane,
 // transparently falling back to PreviousSecretKey during zero-downtime key rotation.
 func (e *Engine) DecryptWebhookSecret(encrypted string) (string, error) {
@@ -633,8 +748,6 @@ var reservedWebhookHeaders = map[string]bool{
 	"te":                true,
 	"trailer":           true,
 	"proxy-connection":  true,
-	"content-type":      true,
-	"user-agent":        true,
 }
 
 func isValidHTTPHeaderToken(s string) bool {

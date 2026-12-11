@@ -43,7 +43,7 @@ type webhookStore struct {
 }
 
 const pgWebhookSelectCols = `
-	id, site_id, name, url, secret_encrypted, headers_encrypted, header_keys, events, enabled, version, created_by, created_at, updated_at
+	id, site_id, name, url, secret_encrypted, headers_encrypted, header_keys, payload_template, events, enabled, version, created_by, created_at, updated_at
 `
 
 const pgWebhookDeliverySelectCols = `
@@ -70,10 +70,10 @@ func (w *webhookStore) Create(ctx context.Context, wh *domain.Webhook) error {
 
 	_, err = w.pool.Exec(qctx, `
 		INSERT INTO webhooks (
-			id, site_id, name, url, secret_encrypted, headers_encrypted, header_keys, events, enabled, version, created_by, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11, $12, $13)
+			id, site_id, name, url, secret_encrypted, headers_encrypted, header_keys, payload_template, events, enabled, version, created_by, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, $12, $13, $14)
 	`,
-		wh.ID, wh.SiteID, wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, headerKeysJSON, eventsJSON,
+		wh.ID, wh.SiteID, wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, headerKeysJSON, wh.PayloadTemplate, eventsJSON,
 		wh.Enabled, wh.Version, wh.CreatedBy, truncMicros(wh.CreatedAt), truncMicros(wh.UpdatedAt),
 	)
 	return mapPGErr(err)
@@ -208,10 +208,10 @@ func (w *webhookStore) Update(ctx context.Context, wh *domain.Webhook) error {
 
 	tag, err := w.pool.Exec(qctx, `
 		UPDATE webhooks
-		SET name = $1, url = $2, secret_encrypted = $3, headers_encrypted = $4, header_keys = $5::jsonb, events = $6::jsonb, enabled = $7, version = version + 1, updated_at = $8
-		WHERE site_id = $9 AND id = $10
+		SET name = $1, url = $2, secret_encrypted = $3, headers_encrypted = $4, header_keys = $5::jsonb, payload_template = $6, events = $7::jsonb, enabled = $8, version = version + 1, updated_at = $9
+		WHERE site_id = $10 AND id = $11
 	`,
-		wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, headerKeysJSON, eventsJSON, wh.Enabled,
+		wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, headerKeysJSON, wh.PayloadTemplate, eventsJSON, wh.Enabled,
 		truncMicros(wh.UpdatedAt), wh.SiteID, wh.ID,
 	)
 	if err != nil {
@@ -251,10 +251,10 @@ func (w *webhookStore) UpdateWithVersion(ctx context.Context, wh *domain.Webhook
 
 	tag, err := tx.Exec(qctx, `
 		UPDATE webhooks
-		SET name = $1, url = $2, secret_encrypted = $3, headers_encrypted = $4, header_keys = $5::jsonb, events = $6::jsonb, enabled = $7, version = version + 1, updated_at = $8
-		WHERE site_id = $9 AND id = $10 AND version = $11
+		SET name = $1, url = $2, secret_encrypted = $3, headers_encrypted = $4, header_keys = $5::jsonb, payload_template = $6, events = $7::jsonb, enabled = $8, version = version + 1, updated_at = $9
+		WHERE site_id = $10 AND id = $11 AND version = $12
 	`,
-		wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, headerKeysJSON, eventsJSON, wh.Enabled,
+		wh.Name, wh.URL, wh.SecretEncrypted, wh.HeadersEncrypted, headerKeysJSON, wh.PayloadTemplate, eventsJSON, wh.Enabled,
 		truncMicros(wh.UpdatedAt), wh.SiteID, wh.ID, expectedVersion,
 	)
 	if err != nil {
@@ -300,7 +300,7 @@ func scanPGWebhook(row pgx.Row) (*domain.Webhook, error) {
 	)
 	if err := row.Scan(
 		&wh.ID, &wh.SiteID, &wh.Name, &wh.URL, &wh.SecretEncrypted,
-		&wh.HeadersEncrypted, &headerKeysJSON,
+		&wh.HeadersEncrypted, &headerKeysJSON, &wh.PayloadTemplate,
 		&eventsJSON, &wh.Enabled, &wh.Version, &wh.CreatedBy, &wh.CreatedAt, &wh.UpdatedAt,
 	); err != nil {
 		return nil, mapPGErr(err)

@@ -489,7 +489,7 @@
         ],
         "responses": {
           "303": {
-            "description": "See Other — redirects into Admin with session cookies set (or to `/login?sso_error=...` on failure)."
+            "description": "See Other \u2014 redirects into Admin with session cookies set (or to `/login?sso_error=...` on failure)."
           },
           "4XX": {
             "$ref": "#/components/responses/Error"
@@ -5974,6 +5974,53 @@
         },
         "security": []
       }
+    },
+    "/admin-api/v1/sites/{siteSlug}/webhooks/{id}/test": {
+      "post": {
+        "operationId": "adminTestWebhook",
+        "summary": "Send a synchronous test delivery to a webhook endpoint",
+        "tags": [
+          "Webhooks"
+        ],
+        "parameters": [
+          {
+            "name": "siteSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Test delivery attempt recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "delivery": {
+                      "$ref": "#/components/schemas/WebhookDelivery"
+                    }
+                  },
+                  "required": [
+                    "delivery"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6802,6 +6849,10 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "payloadTemplate": {
+            "type": "string",
+            "description": "Optional custom JSON object/array template for outbound deliveries (supports {{event}}, {{siteId}}, {{resourceType}}, {{resourceId}}, {{timestamp}}, {{data.<field>}}, {{data}}, and {{envelope}}). Leave empty to send the default OvertCMS envelope."
           }
         },
         "required": [
@@ -6998,57 +7049,140 @@
       "EntryVersionDiff": {
         "type": "object",
         "properties": {
-          "entryId": { "type": "string" },
-          "postType": { "type": "string" },
-          "fromVersion": { "type": "integer" },
-          "toVersion": { "type": "integer" },
-          "fromStatus": { "type": "string" },
-          "toStatus": { "type": "string" },
-          "statusChanged": { "type": "boolean" },
-          "fromCreatedAt": { "type": "string", "format": "date-time" },
-          "toCreatedAt": { "type": "string", "format": "date-time" },
-          "fromActor": { "$ref": "#/components/schemas/Actor" },
-          "toActor": { "$ref": "#/components/schemas/Actor" },
-          "changed": { "type": "boolean" },
+          "entryId": {
+            "type": "string"
+          },
+          "postType": {
+            "type": "string"
+          },
+          "fromVersion": {
+            "type": "integer"
+          },
+          "toVersion": {
+            "type": "integer"
+          },
+          "fromStatus": {
+            "type": "string"
+          },
+          "toStatus": {
+            "type": "string"
+          },
+          "statusChanged": {
+            "type": "boolean"
+          },
+          "fromCreatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "toCreatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fromActor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "toActor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "changed": {
+            "type": "boolean"
+          },
           "summary": {
             "type": "object",
             "properties": {
-              "added": { "type": "integer" },
-              "removed": { "type": "integer" },
-              "modified": { "type": "integer" },
-              "unchanged": { "type": "integer" }
+              "added": {
+                "type": "integer"
+              },
+              "removed": {
+                "type": "integer"
+              },
+              "modified": {
+                "type": "integer"
+              },
+              "unchanged": {
+                "type": "integer"
+              }
             },
-            "required": ["added", "removed", "modified", "unchanged"]
+            "required": [
+              "added",
+              "removed",
+              "modified",
+              "unchanged"
+            ]
           },
           "fields": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
-                "field": { "type": "string" },
-                "label": { "type": "string" },
-                "fieldType": { "type": "string" },
-                "change": { "type": "string", "enum": ["added", "removed", "modified"] },
+                "field": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "fieldType": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "removed",
+                    "modified"
+                  ]
+                },
                 "before": {},
                 "after": {},
                 "richHtmlDiff": {
                   "type": "object",
                   "properties": {
-                    "beforeWordCount": { "type": "integer" },
-                    "afterWordCount": { "type": "integer" },
-                    "wordDelta": { "type": "integer" },
-                    "beforeByteLen": { "type": "integer" },
-                    "afterByteLen": { "type": "integer" },
-                    "addedBlocks": { "type": "array", "items": { "type": "string" } },
-                    "removedBlocks": { "type": "array", "items": { "type": "string" } }
+                    "beforeWordCount": {
+                      "type": "integer"
+                    },
+                    "afterWordCount": {
+                      "type": "integer"
+                    },
+                    "wordDelta": {
+                      "type": "integer"
+                    },
+                    "beforeByteLen": {
+                      "type": "integer"
+                    },
+                    "afterByteLen": {
+                      "type": "integer"
+                    },
+                    "addedBlocks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "removedBlocks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
                   }
                 }
               },
-              "required": ["field", "change"]
+              "required": [
+                "field",
+                "change"
+              ]
             }
           }
         },
-        "required": ["entryId", "postType", "fromVersion", "toVersion", "changed", "summary", "fields"]
+        "required": [
+          "entryId",
+          "postType",
+          "fromVersion",
+          "toVersion",
+          "changed",
+          "summary",
+          "fields"
+        ]
       },
       "EntryVersion": {
         "type": "object",
@@ -8592,6 +8726,10 @@
           },
           "rotateSecret": {
             "type": "boolean"
+          },
+          "payloadTemplate": {
+            "type": "string",
+            "description": "Optional custom JSON object/array template for outbound deliveries (supports {{event}}, {{siteId}}, {{resourceType}}, {{resourceId}}, {{timestamp}}, {{data.<field>}}, {{data}}, and {{envelope}}). Leave empty to send the default OvertCMS envelope."
           }
         }
       },
@@ -8971,6 +9109,10 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "payloadTemplate": {
+            "type": "string",
+            "description": "Optional custom JSON object/array template for outbound deliveries (supports {{event}}, {{siteId}}, {{resourceType}}, {{resourceId}}, {{timestamp}}, {{data.<field>}}, {{data}}, and {{envelope}}). Leave empty to send the default OvertCMS envelope."
           }
         },
         "required": [

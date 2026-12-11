@@ -120,6 +120,23 @@ func registerWebhookRoutes(authed chi.Router, engine *core.Engine) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
 	})
 
+	authed.Post("/admin-api/v1/sites/{siteSlug}/webhooks/{id}/test", func(w http.ResponseWriter, r *http.Request) {
+		if err := httpx.CheckAdminCapability(r, auth.CapSiteManage); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		if err := requireUnrestrictedAdmin(httpx.AuthUserFromContext(r.Context())); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		d, err := engine.TestWebhook(r.Context(), chi.URLParam(r, "siteSlug"), chi.URLParam(r, "id"), httpx.AdminActorFromRequest(r))
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"delivery": d})
+	})
+
 	authed.Get("/admin-api/v1/sites/{siteSlug}/webhooks/{id}/deliveries", func(w http.ResponseWriter, r *http.Request) {
 		if err := httpx.CheckAdminCapability(r, auth.CapSiteManage); err != nil {
 			httpx.WriteError(w, err)
