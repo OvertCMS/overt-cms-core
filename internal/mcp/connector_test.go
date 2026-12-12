@@ -123,6 +123,12 @@ func TestMCPToolAnnotationsProtocolNegotiationAndBridgeAuth(t *testing.T) {
 		if tl.Title == "" || tl.Annotations == nil {
 			t.Fatalf("tool %q missing title or annotations: %+v", tl.Name, tl)
 		}
+		if tl.Name == "cms_update_entry" && !tl.Annotations.DestructiveHint {
+			t.Fatalf("cms_update_entry must have destructiveHint=true")
+		}
+		if tl.Name == "cms_batch_entries" && !tl.Annotations.DestructiveHint {
+			t.Fatalf("cms_batch_entries must have destructiveHint=true")
+		}
 	}
 
 	// 5. Wrong project audience MUST be rejected fail-closed!

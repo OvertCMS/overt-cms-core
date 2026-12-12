@@ -1806,7 +1806,7 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 			Name:        "cms_create_entry",
 			Title:       "Create Draft, Published, or Scheduled Entry",
 			Description: "Create a new entry (draft, published, or scheduled) or validate with dryRun=true.",
-			Annotations: rwAnn("Create Draft, Published, or Scheduled Entry", false, false, false),
+			Annotations: rwAnn("Create Draft, Published, or Scheduled Entry", false, false, true),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1830,7 +1830,7 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 			Name:        "cms_update_entry",
 			Title:       "Update Entry Fields or Rich HTML Patches",
 			Description: "Partially update an entry with optimistic locking (expectedVersion), clearFields, and surgical rich_html bodyPatches.",
-			Annotations: rwAnn("Update Entry Fields or Rich HTML Patches", false, true, false),
+			Annotations: rwAnn("Update Entry Fields or Rich HTML Patches", true, true, true),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1857,7 +1857,7 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 			Name:        "cms_batch_entries",
 			Title:       "Batch Create, Update, or Transition Entries",
 			Description: "Execute up to 50 create/update/publish/schedule/unpublish/archive/trash operations on one post type.",
-			Annotations: rwAnn("Batch Create, Update, or Transition Entries", false, false, false),
+			Annotations: rwAnn("Batch Create, Update, or Transition Entries", true, false, true),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1873,7 +1873,7 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 			Name:        "cms_transition_entry",
 			Title:       "Publish, Schedule, Unpublish, Archive, or Trash Entry",
 			Description: "Transition an entry lifecycle state: publish, schedule, unpublish, archive, trash, or restore.",
-			Annotations: rwAnn("Publish, Schedule, Unpublish, Archive, or Trash Entry", true, false, false),
+			Annotations: rwAnn("Publish, Schedule, Unpublish, Archive, or Trash Entry", true, false, true),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1924,7 +1924,7 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 			Name:        "cms_manage_schema",
 			Title:       "Create, Update, or Delete Collections & Components",
 			Description: "Create, update, or delete reusable components and post types (requires schema:write scope).",
-			Annotations: rwAnn("Create, Update, or Delete Collections & Components", true, false, false),
+			Annotations: rwAnn("Create, Update, or Delete Collections & Components", true, false, true),
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1964,7 +1964,7 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 				Name:        "cms_manage_site",
 				Title:       "Read or Update Site Settings & Locales",
 				Description: "Read or update site settings including name, baseUrl, timezone, locales, defaultLocale, and editorial AI instruction (requires site:write scope; security control-plane fields are excluded).",
-				Annotations: rwAnn("Read or Update Site Settings & Locales", false, true, false),
+				Annotations: rwAnn("Read or Update Site Settings & Locales", true, true, true),
 				InputSchema: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -1986,7 +1986,7 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 				Name:        "cms_manage_visibility",
 				Title:       "Manage SEO & AEO Visibility",
 				Description: "Read, update, or preview site technical SEO & AEO visibility settings (robots.txt, sitemap.xml, RSS, llms.txt, llms-full.txt, AI crawlers, OG/logo media asset IDs, JSON-LD identity, and per-model rules; requires site:write scope).",
-				Annotations: rwAnn("Manage SEO & AEO Visibility", false, true, false),
+				Annotations: rwAnn("Manage SEO & AEO Visibility", true, true, true),
 				InputSchema: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -2005,7 +2005,7 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 				Name:        "cms_manage_redirects",
 				Title:       "Manage HTTP Redirect Rules",
 				Description: "List, create/upsert, or delete site HTTP redirect rules (301, 302, 307, 308; requires site:write scope).",
-				Annotations: rwAnn("Manage HTTP Redirect Rules", true, true, false),
+				Annotations: rwAnn("Manage HTTP Redirect Rules", true, true, true),
 				InputSchema: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
