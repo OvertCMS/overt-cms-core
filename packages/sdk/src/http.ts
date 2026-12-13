@@ -371,7 +371,7 @@ export class HttpTransport {
 }
 
 async function readErrorBody(response: Response): Promise<{ parsed: unknown; rawText: string }> {
-  let rawText = "";
+  let rawText: string;
   try {
     rawText = await response.text();
   } catch {

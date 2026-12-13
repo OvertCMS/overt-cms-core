@@ -6,8 +6,6 @@ import {
   type DeliverySingletonClient,
 } from "./delivery.js";
 import type {
-  CollectionDataOf,
-  CollectionSlugOf,
   DeliveryConditionalSingleResult,
   DeliveryGetOptions,
   DeliveryListAllOptions,
@@ -20,8 +18,6 @@ import type {
   OvertImageValue,
   OvertSchema,
   PublicVisibilityPayload,
-  SingletonDataOf,
-  SingletonSlugOf,
 } from "./types.js";
 import {
   verifyWebhookRequest,

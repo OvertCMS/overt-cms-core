@@ -110,16 +110,21 @@
   },
   "scripts": {
     "build": "tsup",
+    "lint": "eslint src test",
+    "audit": "npm audit --audit-level=moderate",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/unit/*.test.mjs",
     "test:bun": "bun test test/unit/",
     "test:integration": "node --test test/integration/*.test.mjs",
-    "prepublishOnly": "npm run typecheck && npm run build && npm test"
+    "prepublishOnly": "npm run lint && npm run typecheck && npm run build && npm test"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.15.3",
+    "eslint": "^10.17.0",
     "tsup": "^8.4.0",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.75.0"
   },
   "keywords": [
     "overtcms",

@@ -343,8 +343,10 @@ export interface DeliveryListAllOptions<TData = Record<string, unknown>>
   maxPages?: number;
 }
 
-export interface DeliveryTreeOptions<TData = Record<string, unknown>>
-  extends Omit<DeliveryListOptions<TData>, "tree"> {}
+export type DeliveryTreeOptions<TData = Record<string, unknown>> = Omit<
+  DeliveryListOptions<TData>,
+  "tree"
+>;
 
 export interface DeliveryGetOptions extends DeliveryRequestOptions {
   locale?: string;

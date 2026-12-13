@@ -66,6 +66,7 @@ var reservedTSIdentifiers = map[string]struct{}{
 	"OvertHTMLHeading": {}, "OvertHTMLProjection": {}, "OvertEntry": {},
 	"OvertCollectionResponse": {}, "OvertSingleResponse": {},
 	"OvertComponents": {}, "OvertCollections": {}, "OvertSingletons": {}, "OvertPostTypes": {},
+	"OvertSchema": {},
 }
 
 func newTSGenerator(opts Options, comps []schema.Component, pts []schema.PostType) *tsGenerator {
@@ -292,6 +293,12 @@ export interface OvertSingleResponse<TData = Record<string, unknown>> {
 	for _, pt := range g.pts {
 		fmt.Fprintf(&b, "  %s: %s;\n", formatPropertyKey(pt.Slug), g.ptData[pt.Slug])
 	}
+	b.WriteString("}\n\n")
+
+	b.WriteString("export interface OvertSchema {\n")
+	b.WriteString("  collections: OvertCollections;\n")
+	b.WriteString("  singletons: OvertSingletons;\n")
+	b.WriteString("  components: OvertComponents;\n")
 	b.WriteString("}\n")
 
 	return b.Bytes()

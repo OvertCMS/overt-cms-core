@@ -14,7 +14,7 @@ Usage:
   overtcms <command> [options]
 
 Commands:
-  typegen     Generate deterministic TypeScript types from an OvertCMS schema
+  typegen     Generate deterministic TypeScript types from an OvertCMS schema (alias: codegen)
   inspect     Inspect site metadata, schema version/fingerprint, models, and health
   init        Detect framework and scaffold an OvertCMS client starter + .env.example
 
@@ -34,9 +34,10 @@ Usage:
 
 Options:
   --url <url>               OvertCMS server base URL (env: OVERTCMS_URL)
-  --token <key>             Scoped Agent API key (env: OVERTCMS_AGENT_KEY or OVERTCMS_API_KEY)
+  --token <key>             Scoped Agent API key (alias: --api-key; env: OVERTCMS_AGENT_KEY or OVERTCMS_API_KEY)
   --site <slug>             Site slug (env: OVERTCMS_SITE)
-  --file <path>             Read a SiteSchemaContract JSON file offline
+  --file <path>             Read a SiteSchemaContract or schema-pull JSON file offline (alias: --from-file)
+  --lang <ts>               Target language (ts | typescript; default: ts)
   --out <path>              Output TypeScript file path (writes to stdout if omitted or "-")
   --include-instructions    Include editorial instructions in JSDoc comments
   --check                   Exit with status 1 if --out is missing or differs from generated output
@@ -176,6 +177,12 @@ async function runTypegen(args: string[]): Promise<number> {
   if (getBoolFlag(flags, "help")) {
     printTypegenHelp();
     return 0;
+  }
+
+  const lang = getStringFlag(flags, "lang")?.toLowerCase();
+  if (lang && lang !== "ts" && lang !== "typescript") {
+    process.stderr.write(`Error: unsupported --lang "${lang}". Only "ts" / "typescript" is supported.\n`);
+    return 1;
   }
 
   const file = getStringFlag(flags, "file", "from-file");
@@ -565,6 +572,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   try {
     switch (command) {
       case "typegen":
+      case "codegen":
         return await runTypegen(rest);
       case "inspect":
         return await runInspect(rest);

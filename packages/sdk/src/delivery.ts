@@ -29,7 +29,7 @@ import type {
 
 const DEFAULT_LIST_ALL_MAX_PAGES = 100;
 
-export interface DeliveryClientConfig extends BaseClientConfig {}
+export type DeliveryClientConfig = BaseClientConfig;
 
 export interface DeliveryCollectionClient<TData = Record<string, unknown>> {
   readonly slug: string;
