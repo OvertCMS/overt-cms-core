@@ -1626,11 +1626,95 @@
                     "defaultSiteSlug": {
                       "type": "string",
                       "description": "Site served by Delivery/Agent when a request names none."
+                    },
+                    "maxSites": {
+                      "type": "integer",
+                      "description": "Configured site limit when OVERTCMS_MAX_SITES is set (0 = unlimited)."
                     }
                   },
                   "required": [
                     "defaultSiteSlug",
                     "sites"
+                  ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "adminCreateSite",
+        "tags": [
+          "Sites"
+        ],
+        "summary": "Create a site",
+        "description": "Creates a new isolated site inside the organization with its own content models, entries, media, and visibility settings.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "baseUrl": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  },
+                  "defaultLocale": {
+                    "type": "string"
+                  },
+                  "locales": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "instruction": {
+                    "type": "string"
+                  },
+                  "starterBlueprint": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "blank",
+                      "editorial-blog",
+                      "docs-hub",
+                      "company-marketing"
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "site": {
+                      "$ref": "#/components/schemas/Site"
+                    }
+                  },
+                  "required": [
+                    "site"
                   ]
                 }
               }
