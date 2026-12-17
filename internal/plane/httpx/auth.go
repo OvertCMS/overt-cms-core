@@ -22,9 +22,9 @@ import (
 
 const (
 	CookieAccessToken      = "overtcms_access"
-	CookieOAuthAccessToken = "overtcms_oauth_access"
-	CookieRefreshToken     = "overtcms_refresh" //nolint:gosec // cookie name constant, not a credential
-	HeaderSiteSlug     = "X-OvertCMS-Site"
+	CookieOAuthAccessToken = "overtcms_oauth_access" //nolint:gosec // cookie name constant, not a credential
+	CookieRefreshToken     = "overtcms_refresh"      //nolint:gosec // cookie name constant, not a credential
+	HeaderSiteSlug         = "X-OvertCMS-Site"
 
 	apiKeyCtxKey           ctxKey = "api_key"
 	authUserCtxKey         ctxKey = "auth_user"
