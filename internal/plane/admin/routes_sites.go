@@ -22,7 +22,31 @@ func registerSiteRoutes(authed chi.Router, engine *core.Engine) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"sites":           sites,
 			"defaultSiteSlug": engine.DefaultSiteSlug(),
+			"maxSites":        engine.MaxSites(),
 		})
+	})
+
+	authed.Post("/admin-api/v1/sites", func(w http.ResponseWriter, r *http.Request) {
+		if err := httpx.CheckAdminCapability(r, auth.CapSiteManage); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		if err := requireUnrestrictedAdmin(httpx.AuthUserFromContext(r.Context())); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		var input core.CreateSiteInput
+		if err := httpx.DecodeJSON(w, r, &input); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		ctx := core.WithActor(r.Context(), httpx.AdminActorFromRequest(r))
+		site, err := engine.CreateSite(ctx, input)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusCreated, map[string]any{"site": site})
 	})
 
 	authed.Get("/admin-api/v1/sites/{siteSlug}", func(w http.ResponseWriter, r *http.Request) {

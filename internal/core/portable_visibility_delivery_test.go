@@ -189,6 +189,48 @@ func TestDeliveryDefaultLocalePrecedence(t *testing.T) {
 	}
 }
 
+func TestDeliveryEntryCarriesTranslationGroup(t *testing.T) {
+	ctx := context.Background()
+	engine := setupEntryTestEngine(t)
+	human := domain.Actor{Kind: domain.ActorKindUser, ID: "u1", Name: "Admin"}
+
+	locales := []string{"en", "fr"}
+	if _, err := engine.UpdateSite(ctx, "default", core.UpdateSiteInput{Locales: &locales}); err != nil {
+		t.Fatalf("update locales: %v", err)
+	}
+	source, err := engine.CreateEntry(ctx, "default", "author", human, core.CreateEntryInput{
+		Status: domain.EntryStatusPublished,
+		Locale: "en",
+		Data:   map[string]any{"name": "Author EN", "slug": "author-en"},
+	})
+	if err != nil {
+		t.Fatalf("create source: %v", err)
+	}
+	if _, err := engine.CreateEntry(ctx, "default", "author", human, core.CreateEntryInput{
+		Status:             domain.EntryStatusPublished,
+		Locale:             "fr",
+		TranslationGroupID: source.Entry.ID,
+		Data:               map[string]any{"name": "Auteur FR", "slug": "auteur-fr"},
+	}); err != nil {
+		t.Fatalf("create translation: %v", err)
+	}
+
+	src, err := engine.GetDeliveryEntry(ctx, "default", "author", "author-en", core.DeliveryGetInput{Locale: "en"})
+	if err != nil {
+		t.Fatalf("get source: %v", err)
+	}
+	if src.Entry.TranslationGroupID != "" {
+		t.Fatalf("source group = %q, want empty", src.Entry.TranslationGroupID)
+	}
+	fr, err := engine.GetDeliveryEntry(ctx, "default", "author", "auteur-fr", core.DeliveryGetInput{Locale: "fr"})
+	if err != nil {
+		t.Fatalf("get translation: %v", err)
+	}
+	if fr.Entry.TranslationGroupID != source.Entry.ID {
+		t.Fatalf("translation group = %q, want the source id %q", fr.Entry.TranslationGroupID, source.Entry.ID)
+	}
+}
+
 func TestPortableImportPreflightInvariantsSlugSwapAndReferences(t *testing.T) {
 	ctx := context.Background()
 	engine := setupEntryTestEngine(t)

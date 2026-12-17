@@ -84,6 +84,9 @@ func (c Config) Validate() error {
 	if c.MaxUsers < 0 {
 		return fmt.Errorf("invalid max-users %d: must be >= 0", c.MaxUsers)
 	}
+	if c.MaxSites < 0 {
+		return fmt.Errorf("invalid max-sites %d: must be >= 0", c.MaxSites)
+	}
 	if !slugPattern.MatchString(c.DefaultSiteSlug) {
 		return fmt.Errorf("invalid default site slug %q: must match ^[a-z0-9]+(?:-[a-z0-9]+)*$", c.DefaultSiteSlug)
 	}

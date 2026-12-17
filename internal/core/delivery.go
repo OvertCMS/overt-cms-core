@@ -26,16 +26,20 @@ const (
 
 // DeliveryEntry is the read-only public projection of a published (or signed-preview) entry.
 type DeliveryEntry struct {
-	ID          string                    `json:"id"`
-	PostType    string                    `json:"postType"`
-	Locale      string                    `json:"locale"`
-	Slug        string                    `json:"slug"`
-	PublicURL   string                    `json:"publicUrl"`
-	PublishedAt *time.Time                `json:"publishedAt,omitempty"`
-	UpdatedAt   time.Time                 `json:"updatedAt"`
-	Data        map[string]any            `json:"data"`
-	Projections map[string]map[string]any `json:"projections,omitempty"`
-	Children    []DeliveryEntry           `json:"children,omitempty"`
+	ID       string `json:"id"`
+	PostType string `json:"postType"`
+	Locale   string `json:"locale"`
+	// TranslationGroupID links translations of one entry: siblings share it. A source entry
+	// created without one has it empty; its translations carry the source's id, so a
+	// client groups entries by TranslationGroupID, falling back to ID.
+	TranslationGroupID string                    `json:"translationGroupId,omitempty"`
+	Slug               string                    `json:"slug"`
+	PublicURL          string                    `json:"publicUrl"`
+	PublishedAt        *time.Time                `json:"publishedAt,omitempty"`
+	UpdatedAt          time.Time                 `json:"updatedAt"`
+	Data               map[string]any            `json:"data"`
+	Projections        map[string]map[string]any `json:"projections,omitempty"`
+	Children           []DeliveryEntry           `json:"children,omitempty"`
 }
 
 // DeliveryListInput configures a Delivery Plane collection query.
@@ -554,15 +558,16 @@ func projectDeliveryEntry(entry domain.Entry, pt schema.PostType, siteBaseURL st
 	}
 
 	return DeliveryEntry{
-		ID:          entry.ID,
-		PostType:    entry.PostTypeSlug,
-		Locale:      entry.Locale,
-		Slug:        entry.Slug,
-		PublicURL:   resolveDeliveryPublicURL(siteBaseURL, pt, entry),
-		PublishedAt: entry.PublishedAt,
-		UpdatedAt:   updatedAt,
-		Data:        data,
-		Projections: projections,
+		ID:                 entry.ID,
+		PostType:           entry.PostTypeSlug,
+		Locale:             entry.Locale,
+		TranslationGroupID: entry.TranslationGroupID,
+		Slug:               entry.Slug,
+		PublicURL:          resolveDeliveryPublicURL(siteBaseURL, pt, entry),
+		PublishedAt:        entry.PublishedAt,
+		UpdatedAt:          updatedAt,
+		Data:               data,
+		Projections:        projections,
 	}
 }
 

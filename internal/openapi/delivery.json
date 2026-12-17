@@ -957,6 +957,10 @@
           "locale": {
             "type": "string"
           },
+          "translationGroupId": {
+            "type": "string",
+            "description": "Shared by translations of one entry. Empty on a source entry created without one; its translations carry the source's id, so group entries by translationGroupId, falling back to id."
+          },
           "slug": {
             "type": "string"
           },

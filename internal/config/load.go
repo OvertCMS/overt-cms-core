@@ -280,6 +280,7 @@ func LoadWithLookup(args []string, lookup func(string) (string, bool)) (Config, 
 	env.str("OVERTCMS_MANAGED_BRIDGE_SECRET", &cfg.ManagedBridgeSecret)
 	env.strTrim("OVERTCMS_MANAGED_PROJECT_ID", &cfg.ManagedProjectID)
 	env.int("OVERTCMS_MAX_USERS", &cfg.MaxUsers)
+	env.int("OVERTCMS_MAX_SITES", &cfg.MaxSites)
 	env.bool("OVERTCMS_MCP_OAUTH_ENABLED", &cfg.MCPOAuthEnabled)
 	env.strTrim("OVERTCMS_MCP_OAUTH_ISSUER", &cfg.MCPOAuthIssuer)
 
@@ -357,6 +358,7 @@ func LoadWithLookup(args []string, lookup func(string) (string, bool)) (Config, 
 	fs.StringVar(&cfg.ManagedPlan, "managed-plan", cfg.ManagedPlan, "Managed Cloud plan tier (e.g. free, starter, pro, enterprise)")
 	fs.StringVar(&cfg.ManagedDashboardURL, "managed-dashboard-url", cfg.ManagedDashboardURL, "Optional Managed Cloud project dashboard URL")
 	fs.IntVar(&cfg.MaxUsers, "max-users", cfg.MaxUsers, "Optional maximum active CMS users/seats (0 = unlimited)")
+	fs.IntVar(&cfg.MaxSites, "max-sites", cfg.MaxSites, "Optional maximum sites in this instance (0 = unlimited)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, fmt.Errorf("parse flags: %w", err)

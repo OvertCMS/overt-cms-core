@@ -19,6 +19,7 @@ import (
 	"github.com/OvertCMS/overt-cms-core/internal/config"
 	"github.com/OvertCMS/overt-cms-core/internal/core"
 	"github.com/OvertCMS/overt-cms-core/internal/plane/agent"
+	"github.com/OvertCMS/overt-cms-core/internal/plane/httpx"
 	"github.com/OvertCMS/overt-cms-core/internal/store/sqlite"
 )
 
@@ -362,5 +363,78 @@ func TestSelfHostedOAuth21EndToEnd(t *testing.T) {
 	router.ServeHTTP(okSessRec, okSessReq)
 	if okSessRec.Code != http.StatusFound || !strings.Contains(okSessRec.Header().Get("Location"), "code=ovt_code_") {
 		t.Fatalf("expected 1-click session approval redirect with code, got %d loc=%q", okSessRec.Code, okSessRec.Header().Get("Location"))
+	}
+}
+
+func TestSelfHostedOAuthCookieScopedToOAuthPath(t *testing.T) {
+	eng := newConnectorTestEngine(t, func(cfg *config.Config) {
+		cfg.MCPOAuthEnabled = true
+		cfg.MCPOAuthIssuer = "https://cms.example.com"
+	})
+	router := agent.NewRouter(eng, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx := context.Background()
+
+	if _, err := eng.SetupInitialOwner(ctx, core.SetupOwnerInput{
+		SetupToken:  "test-setup-token-123456",
+		Email:       "owner@example.com",
+		Password:    "StrongPassw0rd!",
+		DisplayName: "Site Owner",
+	}); err != nil {
+		t.Fatalf("SetupInitialOwner: %v", err)
+	}
+	loginRes, err := eng.Login(ctx, core.LoginInput{
+		Email:    "owner@example.com",
+		Password: "StrongPassw0rd!",
+	})
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+
+	cookieRec := httptest.NewRecorder()
+	httpx.SetAuthCookies(cookieRec, eng, loginRes.AccessToken, loginRes.RefreshToken)
+	var adminCookie, oauthCookie *http.Cookie
+	for _, c := range cookieRec.Result().Cookies() {
+		switch c.Name {
+		case httpx.CookieAccessToken:
+			adminCookie = c
+		case httpx.CookieOAuthAccessToken:
+			oauthCookie = c
+		}
+	}
+	if adminCookie == nil || adminCookie.Path != "/admin-api" {
+		t.Fatalf("expected %s scoped to /admin-api, got %+v", httpx.CookieAccessToken, adminCookie)
+	}
+	if oauthCookie == nil || oauthCookie.Path != "/oauth" || !oauthCookie.HttpOnly {
+		t.Fatalf("expected HttpOnly %s scoped to /oauth, got %+v", httpx.CookieOAuthAccessToken, oauthCookie)
+	}
+
+	regRec := httptest.NewRecorder()
+	regReq := httptest.NewRequest(http.MethodPost, "/oauth/register", strings.NewReader(`{"client_name":"Claude","redirect_uris":["https://claude.ai/api/mcp/auth_callback"]}`))
+	regReq.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(regRec, regReq)
+	var regOut struct {
+		ClientID string `json:"client_id"`
+	}
+	if err := json.Unmarshal(regRec.Body.Bytes(), &regOut); err != nil {
+		t.Fatalf("decode reg: %v", err)
+	}
+
+	verifier := "abcdefghijklmnopqrstuvwxyz0123456789-._~ABCD"
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	getQ := url.Values{
+		"client_id":             {regOut.ClientID},
+		"redirect_uri":          {"https://claude.ai/api/mcp/auth_callback"},
+		"response_type":         {"code"},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+		"state":                 {"oauth-cookie-1"},
+	}
+	getReq := httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+getQ.Encode(), nil)
+	getReq.AddCookie(oauthCookie)
+	getRec := httptest.NewRecorder()
+	router.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), "owner@example.com") {
+		t.Fatalf("expected /oauth/authorize to recognize %s cookie, got status=%d", httpx.CookieOAuthAccessToken, getRec.Code)
 	}
 }

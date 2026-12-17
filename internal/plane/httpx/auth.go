@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	CookieAccessToken  = "overtcms_access"
-	CookieRefreshToken = "overtcms_refresh" //nolint:gosec // cookie name constant, not a credential
+	CookieAccessToken      = "overtcms_access"
+	CookieOAuthAccessToken = "overtcms_oauth_access"
+	CookieRefreshToken     = "overtcms_refresh" //nolint:gosec // cookie name constant, not a credential
 	HeaderSiteSlug     = "X-OvertCMS-Site"
 
 	apiKeyCtxKey           ctxKey = "api_key"
@@ -800,6 +801,20 @@ func SetAuthCookies(w http.ResponseWriter, engine *core.Engine, accessToken, ref
 			SameSite: http.SameSiteLaxMode,
 			MaxAge:   maxAge,
 		})
+		if cfg.MCPOAuthEnabled {
+			// Scope a dedicated copy strictly to /oauth so /oauth/authorize recognizes an
+			// existing Admin/Studio browser session without ever leaking the access token
+			// onto /agent or /delivery paths.
+			http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is configurable via CookieSecure (true by default in production); HttpOnly and SameSite=Lax are enforced
+				Name:     CookieOAuthAccessToken,
+				Value:    accessToken,
+				Path:     "/oauth",
+				HttpOnly: true,
+				Secure:   cfg.CookieSecure,
+				SameSite: http.SameSiteLaxMode,
+				MaxAge:   maxAge,
+			})
+		}
 	}
 	if refreshToken != "" {
 		maxAge := int(cfg.RefreshTokenTTL.Seconds())
@@ -823,6 +838,7 @@ func ClearAuthCookies(w http.ResponseWriter, engine *core.Engine) {
 	cfg := engine.Config()
 	for _, c := range []struct{ name, path string }{
 		{CookieAccessToken, "/admin-api"},
+		{CookieOAuthAccessToken, "/oauth"},
 		{CookieRefreshToken, "/admin-api/v1/auth"},
 	} {
 		http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is configurable via CookieSecure (true by default in production); HttpOnly and SameSite=Lax are enforced

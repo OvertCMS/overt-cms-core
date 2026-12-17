@@ -376,11 +376,16 @@ func (o *SelfHostedOAuth) resolveClient(ctx context.Context, clientID string) (*
 }
 
 func (o *SelfHostedOAuth) authenticateAdminCookie(r *http.Request) *core.AuthenticatedUser {
-	c, err := r.Cookie(httpx.CookieAccessToken)
-	if err != nil || strings.TrimSpace(c.Value) == "" {
+	var raw string
+	if c, err := r.Cookie(httpx.CookieOAuthAccessToken); err == nil && strings.TrimSpace(c.Value) != "" {
+		raw = strings.TrimSpace(c.Value)
+	} else if c, err := r.Cookie(httpx.CookieAccessToken); err == nil && strings.TrimSpace(c.Value) != "" {
+		raw = strings.TrimSpace(c.Value)
+	}
+	if raw == "" {
 		return nil
 	}
-	au, err := o.engine.AuthenticateAccessToken(r.Context(), strings.TrimSpace(c.Value))
+	au, err := o.engine.AuthenticateAccessToken(r.Context(), raw)
 	if err != nil || au == nil || au.User == nil {
 		return nil
 	}
@@ -932,162 +937,149 @@ type consentPageData struct {
 	ErrorMessage      string
 }
 
-var selfHostedConsentTmpl = template.Must(template.New("consent").Parse(`<!doctype html>
+var selfHostedConsentTmpl = template.Must(template.New("consent").Funcs(template.FuncMap{"initial": consentInitial, "capital": consentCapital}).Parse(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Connect {{.ClientName}} — OvertCMS</title>
   <script>
-    (function(){try{var t=localStorage.getItem("overtcms_oauth_theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}}catch(e){}})();
+    (function(){try{var t=localStorage.getItem("overtcms_oauth_theme")||localStorage.getItem("studio:ui-theme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}}catch(e){}})();
   </script>
   <style>
     :root{
       color-scheme:light;
-      --canvas:#f5f5f7;
-      --card:#ffffff;
-      --fg:#09090b;
-      --muted:#63636e;
-      --faint:#8d8d99;
-      --subtle:#f4f4f6;
-      --border:#e5e5e9;
-      --border-strong:#d4d4db;
-      --field:#ffffff;
-      --primary:#18181b;
-      --primary-fg:#fafafa;
-      --primary-hover:#27272a;
-      --secondary:#f4f4f6;
-      --secondary-fg:#18181b;
-      --secondary-hover:#e9e9ee;
-      --brand:#2c5be8;
-      --brand-bg:rgba(44,91,232,0.06);
-      --brand-ring:rgba(44,91,232,0.22);
-      --err-bg:#fef2f2;
-      --err-border:#fecaca;
-      --err-fg:#b91c1c;
-      --shadow:0 1px 2px rgba(15,15,20,0.04),0 10px 28px -10px rgba(15,15,20,0.10);
+      --bg:#ffffff;
+      --ink:#1a1a1a;
+      --ink-2:#666666;
+      --ink-3:#707070;
+      --input:rgba(0,0,0,0.04);
+      --input-line:rgba(0,0,0,0.07);
+      --input-line-hover:rgba(0,0,0,0.16);
+      --focus:rgba(0,0,0,0.28);
+      --ring:rgba(0,0,0,0.06);
+      --btn:rgba(0,0,0,0.06);
+      --btn-hover:rgba(0,0,0,0.09);
+      --hover:rgba(0,0,0,0.04);
+      --active:rgba(0,0,0,0.07);
+      --blue:#237ee4;
+      --danger:#c4382e;
+      --danger-soft:rgba(196,56,46,0.08);
     }
     @media (prefers-color-scheme:dark){
       :root:not([data-theme="light"]){
         color-scheme:dark;
-        --canvas:#09090b;
-        --card:#141417;
-        --fg:#f2f2f5;
-        --muted:#a1a1aa;
-        --faint:#71717a;
-        --subtle:#1b1b20;
-        --border:#25252b;
-        --border-strong:#35353d;
-        --field:#101014;
-        --primary:#f4f4f5;
-        --primary-fg:#111114;
-        --primary-hover:#e4e4e7;
-        --secondary:#202026;
-        --secondary-fg:#f2f2f5;
-        --secondary-hover:#2a2a32;
-        --brand:#6e94f7;
-        --brand-bg:rgba(110,148,247,0.10);
-        --brand-ring:rgba(110,148,247,0.28);
-        --err-bg:rgba(127,29,29,0.28);
-        --err-border:#7f1d1d;
-        --err-fg:#fecaca;
-        --shadow:0 1px 2px rgba(0,0,0,0.3),0 14px 36px -12px rgba(0,0,0,0.55);
+        --bg:#181818;
+        --ink:#f0f0f0;
+        --ink-2:#a0a0a0;
+        --ink-3:#999999;
+        --input:#2a2a2a;
+        --input-line:transparent;
+        --input-line-hover:rgba(255,255,255,0.08);
+        --focus:rgba(255,255,255,0.26);
+        --ring:rgba(255,255,255,0.06);
+        --btn:#414141;
+        --btn-hover:#4a4a4a;
+        --hover:rgba(255,255,255,0.06);
+        --active:rgba(255,255,255,0.1);
+        --danger:#f07a72;
+        --danger-soft:rgba(240,122,114,0.1);
       }
     }
     :root[data-theme="dark"]{
       color-scheme:dark;
-      --canvas:#09090b;
-      --card:#141417;
-      --fg:#f2f2f5;
-      --muted:#a1a1aa;
-      --faint:#71717a;
-      --subtle:#1b1b20;
-      --border:#25252b;
-      --border-strong:#35353d;
-      --field:#101014;
-      --primary:#f4f4f5;
-      --primary-fg:#111114;
-      --primary-hover:#e4e4e7;
-      --secondary:#202026;
-      --secondary-fg:#f2f2f5;
-      --secondary-hover:#2a2a32;
-      --brand:#6e94f7;
-      --brand-bg:rgba(110,148,247,0.10);
-      --brand-ring:rgba(110,148,247,0.28);
-      --err-bg:rgba(127,29,29,0.28);
-      --err-border:#7f1d1d;
-      --err-fg:#fecaca;
-      --shadow:0 1px 2px rgba(0,0,0,0.3),0 14px 36px -12px rgba(0,0,0,0.55);
+      --bg:#181818;
+      --ink:#f0f0f0;
+      --ink-2:#a0a0a0;
+      --ink-3:#999999;
+      --input:#2a2a2a;
+      --input-line:transparent;
+      --input-line-hover:rgba(255,255,255,0.08);
+      --focus:rgba(255,255,255,0.26);
+      --ring:rgba(255,255,255,0.06);
+      --btn:#414141;
+      --btn-hover:#4a4a4a;
+      --hover:rgba(255,255,255,0.06);
+      --active:rgba(255,255,255,0.1);
+      --danger:#f07a72;
+      --danger-soft:rgba(240,122,114,0.1);
     }
     *{box-sizing:border-box;}
-    body{font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif;background:var(--canvas);color:var(--fg);display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;-webkit-font-smoothing:antialiased;}
-    .wrap{width:100%;max-width:440px;}
-    .topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;padding:0 2px;}
-    .brand{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:var(--fg);}
-    .brand-mark{width:22px;height:22px;border-radius:6px;background:var(--primary);color:var(--primary-fg);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;}
-    .theme-btn{background:var(--card);border:1px solid var(--border);color:var(--muted);border-radius:6px;height:30px;padding:0 9px;font-size:12px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:background .15s,color .15s,border-color .15s;}
-    .theme-btn:hover{background:var(--subtle);color:var(--fg);border-color:var(--border-strong);}
-    .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:24px;box-shadow:var(--shadow);}
-    h1{font-size:20px;font-weight:600;letter-spacing:-0.02em;margin:0 0 6px;line-height:1.3;}
-    p.sub{color:var(--muted);font-size:13.5px;margin:0 0 18px;line-height:1.5;}
-    .host-pill{display:flex;align-items:center;gap:8px;padding:8px 11px;border-radius:8px;border:1px solid var(--border);background:var(--subtle);font-size:12.5px;color:var(--muted);margin-bottom:18px;}
-    .host-pill svg{flex-shrink:0;color:var(--brand);}
-    .mono{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;color:var(--fg);font-size:12px;}
-    .session-box{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--subtle);margin-bottom:18px;font-size:13px;}
-    .session-meta{min-width:0;}
-    .session-email{font-weight:500;color:var(--fg);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-    .session-role{font-size:12px;color:var(--muted);}
-    .switch-link{font-size:12px;font-weight:500;color:var(--brand);text-decoration:none;white-space:nowrap;}
-    .switch-link:hover{text-decoration:underline;}
-    .field{margin-bottom:14px;}
-    label.field-label{display:block;font-size:13px;font-weight:500;margin:0 0 6px;color:var(--fg);}
-    input.txt{width:100%;height:38px;padding:0 12px;border-radius:6px;border:1px solid var(--border-strong);background:var(--field);color:var(--fg);font-size:14px;outline:none;transition:border-color .15s,box-shadow .15s;}
-    input.txt:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-ring);}
-    .section-title{font-size:13px;font-weight:500;color:var(--fg);margin:16px 0 8px;}
-    .presets{display:flex;flex-direction:column;gap:8px;}
+    html,body{height:100%;}
+    body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;}
+    main{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100%;padding:48px 24px;}
+    .card{width:100%;max-width:340px;margin:0;}
+    .theme-btn{position:fixed;top:12px;right:12px;display:inline-flex;align-items:center;justify-content:center;width:28px;height:26px;border:0;border-radius:6px;background:none;color:var(--ink-2);cursor:pointer;transition:background .15s,color .15s;}
+    .theme-btn:hover{background:var(--hover);color:var(--ink);}
+    .theme-btn:focus-visible,.switch-link:focus-visible,button.btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px;}
+    .theme-btn .moon,[data-dark] .theme-btn .sun{display:none;}
+    [data-dark] .theme-btn .moon{display:block;}
+    .mark{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin-bottom:20px;border-radius:12px;background:var(--btn);color:var(--ink);font-size:17px;font-weight:600;}
+    h1{margin:0;font-size:22px;font-weight:500;line-height:1.2;letter-spacing:-0.02em;}
+    p.sub{margin:6px 0 20px;color:var(--ink-2);font-size:13.5px;}
+    p.sub strong{color:var(--ink);font-weight:500;}
+    .returns{display:flex;align-items:center;gap:8px;margin:0 0 16px;color:var(--ink-2);font-size:12px;}
+    .returns svg{flex-shrink:0;color:var(--ink-3);}
+    .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:11.5px;color:var(--ink);}
+    .session{display:flex;align-items:center;gap:10px;margin:0 0 6px;padding:8px 10px;border-radius:8px;background:var(--input);}
+    .avatar{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:26px;height:26px;border-radius:50%;background:var(--btn);color:var(--ink);font-size:12px;font-weight:600;}
+    .session-meta{flex:1;min-width:0;}
+    .session-email{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);}
+    .session-role{color:var(--ink-2);font-size:12px;}
+    .switch-link{flex-shrink:0;border-radius:6px;padding:3px 6px;color:var(--ink-2);font-size:12px;text-decoration:none;}
+    .switch-link:hover{background:var(--hover);color:var(--ink);}
+    .field{padding:6px 0;}
+    label.field-label{display:block;margin:0 0 6px;color:var(--ink);font-size:12.5px;}
+    input.txt{display:block;width:100%;height:32px;padding:4px 8px;border:1px solid var(--input-line);border-radius:8px;background:var(--input);color:var(--ink);font:inherit;font-size:13.5px;outline:none;transition:border-color .15s,box-shadow .15s;}
+    input.txt:hover{border-color:var(--input-line-hover);}
+    input.txt:focus{border-color:var(--focus);box-shadow:0 0 0 3px var(--ring);}
+    input.txt::placeholder{color:var(--ink-3);}
+    .section-title{margin:14px 0 6px;color:var(--ink-2);font-size:12px;}
+    .presets{display:grid;gap:2px;}
     .preset-opt{position:relative;display:block;cursor:pointer;}
     .preset-opt input{position:absolute;opacity:0;pointer-events:none;}
-    .preset-card{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);transition:border-color .15s,background .15s;}
-    .preset-opt:hover .preset-card{background:var(--subtle);}
-    .preset-opt input:checked + .preset-card{border-color:var(--brand);background:var(--brand-bg);}
-    .preset-opt input:focus-visible + .preset-card{box-shadow:0 0 0 3px var(--brand-ring);}
-    .radio-dot{width:16px;height:16px;border-radius:999px;border:1.5px solid var(--border-strong);margin-top:2px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--field);}
-    .preset-opt input:checked + .preset-card .radio-dot{border-color:var(--brand);background:var(--brand);}
-    .preset-opt input:checked + .preset-card .radio-dot::after{content:"";width:6px;height:6px;border-radius:999px;background:#fff;}
-    .preset-head{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:500;color:var(--fg);}
-    .badge{font-size:11px;font-weight:500;padding:1px 6px;border-radius:4px;background:var(--subtle);border:1px solid var(--border);color:var(--muted);}
-    .preset-desc{font-size:12px;color:var(--muted);line-height:1.45;margin-top:2px;}
-    .err{background:var(--err-bg);border:1px solid var(--err-border);color:var(--err-fg);padding:10px 12px;border-radius:8px;font-size:13px;line-height:1.45;margin-bottom:14px;}
-    .actions{display:flex;gap:10px;margin-top:20px;}
-    button.btn{flex:1;height:40px;padding:0 14px;border-radius:6px;font-size:14px;font-weight:500;cursor:pointer;border:1px solid transparent;transition:background .15s,border-color .15s;}
-    button.primary{background:var(--primary);color:var(--primary-fg);}
-    button.primary:hover{background:var(--primary-hover);}
-    button.secondary{background:var(--secondary);color:var(--secondary-fg);border-color:var(--border);}
-    button.secondary:hover{background:var(--secondary-hover);}
-    .foot{text-align:center;font-size:12px;color:var(--faint);margin-top:14px;line-height:1.45;}
+    .preset-card{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border-radius:8px;transition:background .15s;}
+    .preset-opt:hover .preset-card{background:var(--hover);}
+    .preset-opt input:checked + .preset-card{background:var(--active);}
+    .preset-opt input:focus-visible + .preset-card{outline:2px solid var(--focus);outline-offset:-2px;}
+    .radio-dot{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:14px;height:14px;margin-top:2px;border:1px solid var(--focus);border-radius:50%;}
+    .preset-opt input:checked + .preset-card .radio-dot{border:0;background:var(--blue);}
+    .preset-opt input:checked + .preset-card .radio-dot::after{content:"";width:6px;height:6px;border-radius:50%;background:#fff;}
+    .preset-head{display:flex;align-items:center;gap:6px;color:var(--ink);font-size:13px;}
+    .badge{padding:0 6px;border-radius:4px;background:var(--btn);color:var(--ink-2);font-size:11px;line-height:17px;}
+    .preset-desc{display:block;margin-top:1px;color:var(--ink-2);font-size:12px;line-height:1.4;}
+    .err{margin:0 0 12px;padding:7px 10px;border-radius:8px;background:var(--danger-soft);color:color-mix(in srgb,var(--danger) 80%,var(--ink));font-size:12px;}
+    .actions{display:flex;gap:8px;margin-top:18px;}
+    button.btn{flex:1;height:32px;padding:0 12px;border:0;border-radius:6px;font:inherit;font-size:13px;cursor:pointer;transition:background .15s,opacity .15s;}
+    button.primary{background:var(--ink);color:var(--bg);font-weight:500;}
+    button.primary:hover{opacity:.88;}
+    button.secondary{background:var(--btn);color:var(--ink);}
+    button.secondary:hover{background:var(--btn-hover);}
+    .foot{margin:16px 0 0;color:var(--ink-3);font-size:12px;}
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="topbar">
-      <span class="brand"><span class="brand-mark">O</span>OvertCMS</span>
-      <button type="button" class="theme-btn" id="themeToggle" aria-label="Toggle color theme">Theme</button>
-    </div>
+  <button type="button" class="theme-btn" id="themeToggle" aria-label="Switch to dark mode">
+    <svg class="sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+    <svg class="moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+  </button>
+  <main>
     <form class="card" method="POST" action="/oauth/authorize">
+      <span class="mark" aria-hidden="true">{{initial .ClientName}}</span>
       {{if .MFAChallengeToken}}
-        <h1>Two-factor verification</h1>
-        <p class="sub">Enter the 6-digit code from your authenticator app (or a recovery code) to finish connecting <strong>{{.ClientName}}</strong>.</p>
+        <h1>one more step</h1>
+        <p class="sub">Enter the code from your authenticator app, or a recovery code, to finish connecting <strong>{{.ClientName}}</strong>.</p>
       {{else}}
-        <h1>Connect {{.ClientName}}</h1>
-        <p class="sub">{{if .SignedInEmail}}Choose what <strong>{{.ClientName}}</strong> can access on this OvertCMS site.{{else}}Sign in with your OvertCMS Admin account to grant <strong>{{.ClientName}}</strong> scoped MCP access to this site.{{end}}</p>
+        <h1>connect {{.ClientName}}</h1>
+        <p class="sub">{{if .SignedInEmail}}Choose what <strong>{{.ClientName}}</strong> can do on this site.{{else}}Sign in to let <strong>{{.ClientName}}</strong> work on this site.{{end}}</p>
       {{end}}
 
-      <div class="host-pill">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+      <p class="returns">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
         <span>Returns to <span class="mono">{{.RedirectHost}}</span></span>
-      </div>
+      </p>
 
-      {{if .ErrorMessage}}<div class="err" role="alert">{{.ErrorMessage}}</div>{{end}}
+      {{if .ErrorMessage}}<p class="err" role="alert">{{.ErrorMessage}}</p>{{end}}
 
       <input type="hidden" name="client_id" value="{{.ClientID}}">
       <input type="hidden" name="redirect_uri" value="{{.RedirectURI}}">
@@ -1100,24 +1092,25 @@ var selfHostedConsentTmpl = template.Must(template.New("consent").Parse(`<!docty
         <input type="hidden" name="email" value="{{.Email}}">
         <input type="hidden" name="preset" value="{{.Preset}}">
         <div class="field">
-          <label class="field-label" for="mfa_code">Authenticator or recovery code</label>
+          <label class="field-label" for="mfa_code">Code</label>
           <input class="txt" id="mfa_code" name="mfa_code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required autofocus>
         </div>
       {{else}}
         {{if .SignedInEmail}}
           <input type="hidden" name="use_session" value="1">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-          <div class="session-box">
-            <div class="session-meta">
+          <div class="session">
+            <span class="avatar" aria-hidden="true">{{initial .SignedInEmail}}</span>
+            <span class="session-meta">
               <span class="session-email">{{.SignedInEmail}}</span>
-              <span class="session-role">Signed in ({{.SignedInRole}})</span>
-            </div>
+              <span class="session-role">Signed in · {{capital .SignedInRole}}</span>
+            </span>
             <a class="switch-link" href="{{.SwitchAccountURL}}">Switch account</a>
           </div>
         {{else}}
           <div class="field">
-            <label class="field-label" for="email">Admin email</label>
-            <input class="txt" id="email" name="email" type="email" value="{{.Email}}" required autocomplete="email">
+            <label class="field-label" for="email">Email</label>
+            <input class="txt" id="email" name="email" type="email" value="{{.Email}}" required autocomplete="email" autofocus>
           </div>
           <div class="field">
             <label class="field-label" for="password">Password</label>
@@ -1125,15 +1118,15 @@ var selfHostedConsentTmpl = template.Must(template.New("consent").Parse(`<!docty
           </div>
         {{end}}
 
-        <div class="section-title">Access level</div>
-        <div class="presets">
+        <p class="section-title" id="access">Access</p>
+        <div class="presets" role="radiogroup" aria-labelledby="access">
           <label class="preset-opt">
             <input type="radio" name="preset" value="full"{{if eq .Preset "full"}} checked{{end}}>
             <span class="preset-card">
               <span class="radio-dot"></span>
               <span>
-                <span class="preset-head">Full Control <span class="badge">Recommended</span></span>
-                <span class="preset-desc">Design schemas, create and publish entries, upload media, and manage SEO &amp; site settings.</span>
+                <span class="preset-head">Full control <span class="badge">Recommended</span></span>
+                <span class="preset-desc">Content, media, the content model, search files and site settings.</span>
               </span>
             </span>
           </label>
@@ -1142,8 +1135,8 @@ var selfHostedConsentTmpl = template.Must(template.New("consent").Parse(`<!docty
             <span class="preset-card">
               <span class="radio-dot"></span>
               <span>
-                <span class="preset-head">Content Only</span>
-                <span class="preset-desc">Read, draft, edit, and publish content entries and upload media without schema or site changes.</span>
+                <span class="preset-head">Content only</span>
+                <span class="preset-desc">Read, draft, edit and publish entries, and upload media. No model or site changes.</span>
               </span>
             </span>
           </label>
@@ -1152,8 +1145,8 @@ var selfHostedConsentTmpl = template.Must(template.New("consent").Parse(`<!docty
             <span class="preset-card">
               <span class="radio-dot"></span>
               <span>
-                <span class="preset-head">Read Only</span>
-                <span class="preset-desc">Inspect collections, schemas, and entries without making any changes.</span>
+                <span class="preset-head">Read only</span>
+                <span class="preset-desc">Look at content, models and entries without changing anything.</span>
               </span>
             </span>
           </label>
@@ -1162,26 +1155,27 @@ var selfHostedConsentTmpl = template.Must(template.New("consent").Parse(`<!docty
 
       <div class="actions">
         <button type="submit" name="decision" value="deny" class="btn secondary" formnovalidate>Cancel</button>
-        <button type="submit" name="decision" value="allow" class="btn primary">{{if .MFAChallengeToken}}Verify &amp; allow{{else}}Allow access{{end}}</button>
+        <button type="submit" name="decision" value="allow" class="btn primary">{{if .MFAChallengeToken}}Verify and allow{{else}}Allow access{{end}}</button>
       </div>
+      <p class="foot">Access never goes beyond your own role, and you can revoke it at any time.</p>
     </form>
-    <p class="foot">Permissions are intersected with your OvertCMS Admin role and can be revoked anytime.</p>
-  </div>
+  </main>
   <script>
     (function(){
-      var btn=document.getElementById("themeToggle");
+      var btn=document.getElementById("themeToggle"),root=document.documentElement;
       if(!btn)return;
       function isDark(){
-        var a=document.documentElement.getAttribute("data-theme");
+        var a=root.getAttribute("data-theme");
         if(a==="dark")return true;
         if(a==="light")return false;
         return window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;
       }
-      function sync(){btn.textContent=isDark()?"Light mode":"Dark mode";}
+      function sync(){var d=isDark();if(d)root.setAttribute("data-dark","");else root.removeAttribute("data-dark");btn.setAttribute("aria-label",d?"Switch to light mode":"Switch to dark mode");btn.title=d?"Light mode":"Dark mode";}
       sync();
+      if(window.matchMedia)window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",sync);
       btn.addEventListener("click",function(){
         var next=isDark()?"light":"dark";
-        document.documentElement.setAttribute("data-theme",next);
+        root.setAttribute("data-theme",next);
         try{localStorage.setItem("overtcms_oauth_theme",next);}catch(e){}
         sync();
       });
@@ -1189,6 +1183,22 @@ var selfHostedConsentTmpl = template.Must(template.New("consent").Parse(`<!docty
   </script>
 </body>
 </html>`))
+
+// consentCapital upper-cases the first letter of a role ("owner" → "Owner"), as Studio shows it.
+func consentCapital(s string) string {
+	for i, r := range s {
+		return strings.ToUpper(string(r)) + s[i+len(string(r)):]
+	}
+	return s
+}
+
+// consentInitial is the first letter of a name or address, upper-cased, for the consent page's marks.
+func consentInitial(s string) string {
+	for _, r := range strings.TrimSpace(s) {
+		return strings.ToUpper(string(r))
+	}
+	return "O"
+}
 
 func renderSelfHostedConsentPage(w http.ResponseWriter, data consentPageData) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

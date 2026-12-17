@@ -137,6 +137,8 @@ type Config struct {
 	ManagedProjectID    string
 	// MaxUsers optionally caps active CMS seats (0 = unlimited, the default for self-hosted deployments).
 	MaxUsers int
+	// MaxSites optionally caps total sites inside this instance (0 = unlimited, the default for self-hosted deployments).
+	MaxSites int
 
 	// MCPOAuthEnabled enables opt-in single-instance OAuth 2.1 for self-hosted /mcp connectors.
 	MCPOAuthEnabled bool

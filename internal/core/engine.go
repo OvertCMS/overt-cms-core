@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -1063,6 +1064,260 @@ func (e *Engine) ListSites(ctx context.Context) ([]domain.Site, error) {
 		return nil, domain.ErrInternal("failed to list sites", err)
 	}
 	return sites, nil
+}
+
+// MaxSites returns the configured site cap (0 = unlimited).
+func (e *Engine) MaxSites() int {
+	return e.cfg.MaxSites
+}
+
+var siteSlugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+func slugifySiteName(name string) string {
+	var b strings.Builder
+	prevDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevDash = false
+		} else if b.Len() > 0 && !prevDash {
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if len(out) > 63 {
+		out = strings.TrimRight(out[:63], "-")
+	}
+	return out
+}
+
+// CreateSiteInput defines the payload for creating a new site inside the organization.
+type CreateSiteInput struct {
+	Name             string   `json:"name"`
+	Slug             string   `json:"slug"`
+	BaseURL          string   `json:"baseUrl"`
+	Timezone         string   `json:"timezone"`
+	DefaultLocale    string   `json:"defaultLocale"`
+	Locales          []string `json:"locales"`
+	Instruction      string   `json:"instruction"`
+	StarterBlueprint string   `json:"starterBlueprint"`
+}
+
+// CreateSite creates a new isolated site inside the default organization (each site has its own
+// content models, entries, media, visibility settings, and delivery API), enforcing OVERTCMS_MAX_SITES.
+func (e *Engine) CreateSite(ctx context.Context, input CreateSiteInput) (*domain.Site, error) {
+	org, err := e.store.Organizations().GetBySlug(ctx, DefaultOrgSlug)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, domain.ErrNotFound("organization_not_found", "default organization not found")
+		}
+		return nil, domain.ErrInternal("failed to load organization", err)
+	}
+
+	existingSites, err := e.store.Sites().ListByOrg(ctx, org.ID)
+	if err != nil {
+		return nil, domain.ErrInternal("failed to list sites", err)
+	}
+	if e.cfg.MaxSites > 0 && len(existingSites) >= e.cfg.MaxSites {
+		apiErr := domain.ErrForbidden("site_limit_reached", fmt.Sprintf("this workspace has reached its limit of %d sites", e.cfg.MaxSites))
+		apiErr.Details = map[string]any{
+			"maxSites":     e.cfg.MaxSites,
+			"currentSites": len(existingSites),
+		}
+		return nil, apiErr
+	}
+
+	issues := make([]domain.ValidationIssue, 0)
+	rawName := input.Name
+	name := strings.TrimSpace(rawName)
+	if name == "" {
+		issues = append(issues, domain.ValidationIssue{
+			Field:   "name",
+			Label:   "Site Name",
+			Code:    "required",
+			Message: "site name is required",
+		})
+	} else if strings.ContainsAny(rawName, "\r\n\x00") {
+		issues = append(issues, domain.ValidationIssue{
+			Field:   "name",
+			Label:   "Site Name",
+			Code:    "invalid_characters",
+			Message: "site name must not contain CR, LF, or NUL characters",
+		})
+	} else if n := utf8.RuneCountInString(name); n > MaxSiteNameRunes {
+		issues = append(issues, domain.ValidationIssue{
+			Field:   "name",
+			Label:   "Site Name",
+			Code:    "max_length",
+			Message: fmt.Sprintf("site name must be at most %d characters", MaxSiteNameRunes),
+		})
+	}
+
+	slug := strings.ToLower(strings.TrimSpace(input.Slug))
+	if slug == "" && name != "" {
+		slug = slugifySiteName(name)
+	}
+	if slug == "" || len(slug) > 63 || !siteSlugPattern.MatchString(slug) {
+		issues = append(issues, domain.ValidationIssue{
+			Field:   "slug",
+			Label:   "Site Slug",
+			Code:    "invalid_slug",
+			Message: "site slug must be 1 to 63 lowercase letters, digits, or single hyphens",
+		})
+	}
+
+	baseURL := strings.TrimSpace(input.BaseURL)
+	if baseURL != "" {
+		if err := config.ValidateBaseURL(baseURL); err != nil {
+			issues = append(issues, domain.ValidationIssue{
+				Field:   "baseUrl",
+				Label:   "Base URL",
+				Code:    "invalid_url",
+				Message: fmt.Sprintf("invalid baseUrl: %v", err),
+			})
+		}
+	}
+
+	tz := strings.TrimSpace(input.Timezone)
+	if tz == "" {
+		tz = "UTC"
+	} else if _, err := time.LoadLocation(tz); err != nil {
+		issues = append(issues, domain.ValidationIssue{
+			Field:   "timezone",
+			Label:   "Timezone",
+			Code:    "invalid_timezone",
+			Message: fmt.Sprintf("invalid IANA timezone %q", tz),
+		})
+	}
+
+	defaultLocale := strings.TrimSpace(input.DefaultLocale)
+	if defaultLocale == "" {
+		defaultLocale = DefaultLocale
+	} else if !isValidLocaleCode(defaultLocale) {
+		issues = append(issues, domain.ValidationIssue{
+			Field:   "defaultLocale",
+			Label:   "Default Locale",
+			Code:    "invalid_locale",
+			Message: "defaultLocale must be a valid BCP-47 locale code (e.g. en, en-US)",
+		})
+	}
+
+	locales := []string{defaultLocale}
+	if len(input.Locales) > 0 {
+		cleaned := make([]string, 0, len(input.Locales))
+		seen := make(map[string]struct{}, len(input.Locales))
+		hasInvalid := false
+		hasDefault := false
+		for _, loc := range input.Locales {
+			trimmed := strings.TrimSpace(loc)
+			if !isValidLocaleCode(trimmed) {
+				hasInvalid = true
+				continue
+			}
+			key := strings.ToLower(trimmed)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			if strings.EqualFold(trimmed, defaultLocale) {
+				hasDefault = true
+			}
+			cleaned = append(cleaned, trimmed)
+		}
+		if hasInvalid || len(cleaned) == 0 {
+			issues = append(issues, domain.ValidationIssue{
+				Field:   "locales",
+				Label:   "Locales",
+				Code:    "invalid_locales",
+				Message: "locales must contain valid BCP-47 locale codes",
+			})
+		} else {
+			if !hasDefault && isValidLocaleCode(defaultLocale) {
+				cleaned = append([]string{defaultLocale}, cleaned...)
+			}
+			locales = cleaned
+		}
+	}
+
+	if n := utf8.RuneCountInString(input.Instruction); n > MaxSiteInstructionRunes {
+		issues = append(issues, domain.ValidationIssue{
+			Field:   "instruction",
+			Label:   "Site Instruction",
+			Code:    "max_length",
+			Message: fmt.Sprintf("site instruction must be at most %d characters", MaxSiteInstructionRunes),
+		})
+	}
+
+	bp := strings.ToLower(strings.TrimSpace(input.StarterBlueprint))
+	switch bp {
+	case "", "blank", "editorial-blog", "docs-hub", "company-marketing":
+	default:
+		issues = append(issues, domain.ValidationIssue{
+			Field:   "starterBlueprint",
+			Label:   "Starter Blueprint",
+			Code:    "invalid_value",
+			Message: fmt.Sprintf("invalid starterBlueprint %q: must be blank, editorial-blog, docs-hub, or company-marketing", bp),
+		})
+	}
+
+	if len(issues) > 0 {
+		return nil, domain.ErrValidation("site creation failed validation", issues...)
+	}
+
+	now := e.now()
+	candidate := &domain.Site{
+		ID:                domain.NewID(),
+		OrganizationID:    org.ID,
+		Slug:              slug,
+		Name:              name,
+		BaseURL:           baseURL,
+		Timezone:          tz,
+		DefaultLocale:     defaultLocale,
+		Locales:           locales,
+		Instruction:       input.Instruction,
+		Visibility:        domain.DefaultVisibilitySettings(),
+		AgentWritesPaused: false,
+		SchemaVersion:     1,
+		SchemaFingerprint: InitialSchemaFingerprint(),
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+
+	if err := e.store.Sites().Create(ctx, candidate); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			return nil, domain.ErrConflict("site_slug_exists", fmt.Sprintf("a site with slug %q already exists", slug))
+		}
+		return nil, domain.ErrInternal("failed to create site", err)
+	}
+
+	if err := e.recordSiteSchemaVersion(ctx, candidate.ID, candidate.SchemaVersion, candidate.SchemaFingerprint, nil, nil, now); err != nil && !errors.Is(err, store.ErrConflict) {
+		return nil, domain.ErrInternal("failed to record initial site schema version", err)
+	}
+
+	if bp != "" && bp != "blank" {
+		if err := e.ApplyStarterBlueprint(ctx, candidate.Slug, bp); err != nil {
+			return nil, domain.ErrInternal("failed to apply starter blueprint", err)
+		}
+		if refreshed, getErr := e.store.Sites().GetBySlug(ctx, org.ID, candidate.Slug); getErr == nil {
+			candidate = refreshed
+		}
+	}
+
+	e.RecordAudit(ctx, AuditEvent{
+		OrganizationID: org.ID,
+		SiteID:         candidate.ID,
+		Actor:          ActorFromContext(ctx),
+		Action:         "site.created",
+		ResourceType:   "site",
+		ResourceID:     candidate.ID,
+		DiffSummary: map[string]any{
+			"slug":             candidate.Slug,
+			"name":             candidate.Name,
+			"starterBlueprint": bp,
+		},
+	})
+	return candidate, nil
 }
 
 // UpdateSiteInput defines partial PATCH fields for updating a site.

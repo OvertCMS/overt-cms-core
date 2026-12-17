@@ -1281,7 +1281,9 @@ func (e *Engine) ImportSiteNDJSON(ctx context.Context, siteSlug string, r io.Rea
 		if strings.TrimSpace(siteRec.Name) != "" {
 			site.Name = strings.TrimSpace(siteRec.Name)
 		}
-		site.BaseURL = strings.TrimSpace(siteRec.BaseURL)
+		if strings.TrimSpace(siteRec.BaseURL) != "" {
+			site.BaseURL = strings.TrimSpace(siteRec.BaseURL)
+		}
 		if strings.TrimSpace(siteRec.Timezone) != "" {
 			site.Timezone = strings.TrimSpace(siteRec.Timezone)
 		}
