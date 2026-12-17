@@ -743,6 +743,22 @@ func (m *mediaStore) PromoteEphemeralToPermanent(ctx context.Context, siteID, id
 	return scanMediaAsset(row)
 }
 
+func (m *mediaStore) TotalSizeBytes(ctx context.Context) (int64, error) {
+	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	var total int64
+	err := m.reader(qctx).QueryRowContext(qctx, `
+		SELECT COALESCE(SUM(byte_size), 0)
+		FROM media_assets
+		WHERE status != ?
+	`, domain.MediaStatusFailed).Scan(&total)
+	if err != nil {
+		return 0, mapSQLiteErr(err)
+	}
+	return total, nil
+}
+
 func (m *mediaStore) Delete(ctx context.Context, siteID, id string) error {
 	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
 	defer cancel()

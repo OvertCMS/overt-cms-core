@@ -341,6 +341,9 @@ func (c Config) validateMedia() error {
 	if c.MediaMaxPresignedBytes <= 0 {
 		return errors.New("media max presigned bytes must be positive")
 	}
+	if c.MediaMaxTotalBytes < 0 {
+		return errors.New("media max total bytes must be non-negative")
+	}
 	if c.MediaMaxConcurrentStreams <= 0 {
 		return errors.New("media max concurrent streams must be positive")
 	}

@@ -228,6 +228,7 @@ func LoadWithLookup(args []string, lookup func(string) (string, bool)) (Config, 
 	env.strTrim("OVERTCMS_MEDIA_LOCAL_DIR", &cfg.MediaLocalDir)
 	env.int64("OVERTCMS_MEDIA_MAX_DIRECT_BYTES", &cfg.MediaMaxDirectBytes)
 	env.int64("OVERTCMS_MEDIA_MAX_PRESIGNED_BYTES", &cfg.MediaMaxPresignedBytes)
+	env.int64("OVERTCMS_MEDIA_MAX_TOTAL_BYTES", &cfg.MediaMaxTotalBytes)
 	env.int("OVERTCMS_MEDIA_MAX_CONCURRENT_STREAMS", &cfg.MediaMaxConcurrentStreams)
 	env.strTrim("OVERTCMS_MEDIA_CDN_URL_TEMPLATE", &cfg.MediaCDNURLTemplate)
 
@@ -315,6 +316,7 @@ func LoadWithLookup(args []string, lookup func(string) (string, bool)) (Config, 
 	fs.StringVar(&cfg.MediaLocalDir, "media-local-dir", cfg.MediaLocalDir, "Local media storage directory")
 	fs.Int64Var(&cfg.MediaMaxDirectBytes, "media-max-direct-bytes", cfg.MediaMaxDirectBytes, "Maximum direct upload / sideload size in bytes")
 	fs.Int64Var(&cfg.MediaMaxPresignedBytes, "media-max-presigned-bytes", cfg.MediaMaxPresignedBytes, "Maximum presigned upload size in bytes")
+	fs.Int64Var(&cfg.MediaMaxTotalBytes, "media-max-total-bytes", cfg.MediaMaxTotalBytes, "Optional total stored media byte cap across all sites (0 = unlimited)")
 	fs.IntVar(&cfg.MediaMaxConcurrentStreams, "media-max-concurrent-streams", cfg.MediaMaxConcurrentStreams, "Maximum concurrent media download streams served directly by the Delivery plane")
 	fs.StringVar(&cfg.MediaCDNURLTemplate, "media-cdn-url-template", cfg.MediaCDNURLTemplate, "Optional CDN URL template (e.g. https://cdn.example.com/{key})")
 	fs.StringVar(&cfg.S3Endpoint, "s3-endpoint", cfg.S3Endpoint, "Custom S3/R2 endpoint URL")

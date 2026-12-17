@@ -421,13 +421,13 @@ Usage:
 
 func runExport(args []string) error {
 	if hasHelpFlag(args) {
-		fmt.Fprintln(os.Stderr, `Export a site's schema, media metadata, entries, and redirects as portable NDJSON.
+		fmt.Fprintln(os.Stderr, `Export a site's (or all sites') schema, media metadata, entries, and redirects as portable NDJSON.
 
 Usage:
-  overtcms export [--site <slug>] [--out <path|->] [database flags]`)
+  overtcms export [--site <slug> | --all-sites] [--out <path|->] [database flags]`)
 		return flag.ErrHelp
 	}
-	siteSlug, outPath, _, remaining, err := splitPortableFlags(args, true)
+	siteSlug, outPath, _, allSites, remaining, err := splitPortableFlags(args, true)
 	if err != nil {
 		return err
 	}
@@ -484,7 +484,12 @@ Usage:
 	}
 
 	exportCtx := core.WithActor(ctx, domain.Actor{Kind: domain.ActorKindSystem, ID: "cli-export", Name: "CLI Export"})
-	summary, err := engine.ExportSiteNDJSON(exportCtx, siteSlug, w)
+	var summary any
+	if allSites {
+		summary, err = engine.ExportAllSitesNDJSON(exportCtx, w)
+	} else {
+		summary, err = engine.ExportSiteNDJSON(exportCtx, siteSlug, w)
+	}
 	if tmpFile != nil {
 		var syncErr error
 		if err == nil {
@@ -517,13 +522,13 @@ Usage:
 
 func runImport(args []string) error {
 	if hasHelpFlag(args) {
-		fmt.Fprintln(os.Stderr, `Import a portable NDJSON archive into a site.
+		fmt.Fprintln(os.Stderr, `Import a portable NDJSON archive into a site (or all sites).
 
 Usage:
-  overtcms import [--site <slug>] [--in <path|->] [--dry-run] [database flags]`)
+  overtcms import [--site <slug> | --all-sites] [--in <path|->] [--dry-run] [database flags]`)
 		return flag.ErrHelp
 	}
-	siteSlug, inPath, dryRun, remaining, err := splitPortableFlags(args, false)
+	siteSlug, inPath, dryRun, allSites, remaining, err := splitPortableFlags(args, false)
 	if err != nil {
 		return err
 	}
@@ -579,17 +584,28 @@ Usage:
 	}
 
 	importCtx := core.WithActor(ctx, domain.Actor{Kind: domain.ActorKindSystem, ID: "cli-import", Name: "CLI Import"})
-	summary, err := engine.ImportSiteNDJSON(importCtx, siteSlug, r, dryRun)
-	if summary != nil {
-		b, _ := json.MarshalIndent(summary, "", "  ")
+	if allSites {
+		summaries, err := engine.ImportAllSitesNDJSON(importCtx, "", r, dryRun)
+		if len(summaries) > 0 {
+			b, _ := json.MarshalIndent(summaries, "", "  ")
+			fmt.Println(string(b))
+		}
+		return err
+	}
+	summaries, err := engine.ImportAllSitesNDJSON(importCtx, siteSlug, r, dryRun)
+	if len(summaries) == 1 && summaries[0] != nil {
+		b, _ := json.MarshalIndent(summaries[0], "", "  ")
+		fmt.Println(string(b))
+	} else if len(summaries) > 1 {
+		b, _ := json.MarshalIndent(summaries, "", "  ")
 		fmt.Println(string(b))
 	}
 	return err
 }
 
-// splitPortableFlags extracts --site, --out (export only), --in (import only), and --dry-run
+// splitPortableFlags extracts --site, --all-sites, --out (export only), --in (import only), and --dry-run
 // from CLI args while passing all standard DB/config flags through to config.Load.
-func splitPortableFlags(args []string, isExport bool) (site, filePath string, dryRun bool, remaining []string, err error) {
+func splitPortableFlags(args []string, isExport bool) (site, filePath string, dryRun, allSites bool, remaining []string, err error) {
 	remaining = make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -600,78 +616,86 @@ func splitPortableFlags(args []string, isExport bool) (site, filePath string, dr
 			break
 		}
 		switch {
+		case arg == "--all-sites" || arg == "-all-sites":
+			allSites = true
+		case strings.HasPrefix(arg, "--all-sites="):
+			parsed, pErr := strconv.ParseBool(strings.TrimPrefix(arg, "--all-sites="))
+			if pErr != nil {
+				return "", "", false, false, nil, fmt.Errorf("invalid --all-sites value: %w", pErr)
+			}
+			allSites = parsed
 		case arg == "--site" || arg == "-site":
 			v, fErr := nextFlagValue(args, arg, &i, false)
 			if fErr != nil {
-				return "", "", false, nil, fErr
+				return "", "", false, false, nil, fErr
 			}
 			site = v
 		case strings.HasPrefix(arg, "--site=") || strings.HasPrefix(arg, "-site="):
 			v, fErr := equalFlagValue(arg)
 			if fErr != nil {
-				return "", "", false, nil, fErr
+				return "", "", false, false, nil, fErr
 			}
 			site = v
 
 		case arg == "--out" || arg == "-out":
 			if !isExport {
-				return "", "", false, nil, fmt.Errorf("flag %s is only valid for export (use --in for import)", arg)
+				return "", "", false, false, nil, fmt.Errorf("flag %s is only valid for export (use --in for import)", arg)
 			}
 			v, fErr := nextFlagValue(args, arg, &i, true)
 			if fErr != nil {
-				return "", "", false, nil, fErr
+				return "", "", false, false, nil, fErr
 			}
 			filePath = v
 		case strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "-out="):
 			if !isExport {
-				return "", "", false, nil, fmt.Errorf("flag %s is only valid for export (use --in for import)", arg)
+				return "", "", false, false, nil, fmt.Errorf("flag %s is only valid for export (use --in for import)", arg)
 			}
 			v, fErr := equalFlagValue(arg)
 			if fErr != nil {
-				return "", "", false, nil, fErr
+				return "", "", false, false, nil, fErr
 			}
 			filePath = v
 
 		case arg == "--in" || arg == "-in":
 			if isExport {
-				return "", "", false, nil, fmt.Errorf("flag %s is only valid for import (use --out for export)", arg)
+				return "", "", false, false, nil, fmt.Errorf("flag %s is only valid for import (use --out for export)", arg)
 			}
 			v, fErr := nextFlagValue(args, arg, &i, true)
 			if fErr != nil {
-				return "", "", false, nil, fErr
+				return "", "", false, false, nil, fErr
 			}
 			filePath = v
 		case strings.HasPrefix(arg, "--in=") || strings.HasPrefix(arg, "-in="):
 			if isExport {
-				return "", "", false, nil, fmt.Errorf("flag %s is only valid for import (use --out for export)", arg)
+				return "", "", false, false, nil, fmt.Errorf("flag %s is only valid for import (use --out for export)", arg)
 			}
 			v, fErr := equalFlagValue(arg)
 			if fErr != nil {
-				return "", "", false, nil, fErr
+				return "", "", false, false, nil, fErr
 			}
 			filePath = v
 
 		case arg == "--dry-run" || arg == "-dry-run":
 			if isExport {
-				return "", "", false, nil, fmt.Errorf("flag %s is only valid for import", arg)
+				return "", "", false, false, nil, fmt.Errorf("flag %s is only valid for import", arg)
 			}
 			dryRun = true
 		case strings.HasPrefix(arg, "--dry-run="):
 			if isExport {
-				return "", "", false, nil, fmt.Errorf("flag %s is only valid for import", arg)
+				return "", "", false, false, nil, fmt.Errorf("flag %s is only valid for import", arg)
 			}
 			parsed, pErr := strconv.ParseBool(strings.TrimPrefix(arg, "--dry-run="))
 			if pErr != nil {
-				return "", "", false, nil, fmt.Errorf("invalid --dry-run value: %w", pErr)
+				return "", "", false, false, nil, fmt.Errorf("invalid --dry-run value: %w", pErr)
 			}
 			dryRun = parsed
 		case strings.HasPrefix(arg, "-dry-run="):
 			if isExport {
-				return "", "", false, nil, fmt.Errorf("flag %s is only valid for import", arg)
+				return "", "", false, false, nil, fmt.Errorf("flag %s is only valid for import", arg)
 			}
 			parsed, pErr := strconv.ParseBool(strings.TrimPrefix(arg, "-dry-run="))
 			if pErr != nil {
-				return "", "", false, nil, fmt.Errorf("invalid -dry-run value: %w", pErr)
+				return "", "", false, false, nil, fmt.Errorf("invalid -dry-run value: %w", pErr)
 			}
 			dryRun = parsed
 
@@ -679,7 +703,7 @@ func splitPortableFlags(args []string, isExport bool) (site, filePath string, dr
 			remaining = append(remaining, arg)
 		}
 	}
-	return site, filePath, dryRun, remaining, nil
+	return site, filePath, dryRun, allSites, remaining, nil
 }
 
 func runResetPassword(args []string) error {

@@ -232,6 +232,23 @@ func (e *Engine) maxPresignedBytes() int64 {
 	return config.DefaultMediaMaxPresignedBytes
 }
 
+func (e *Engine) checkTotalStorageQuota(ctx context.Context, incomingBytes int64) error {
+	if e.cfg.MediaMaxTotalBytes <= 0 {
+		return nil
+	}
+	used, err := e.store.Media().TotalSizeBytes(ctx)
+	if err != nil {
+		return domain.ErrInternal("failed to check total media storage quota", err)
+	}
+	if used+incomingBytes > e.cfg.MediaMaxTotalBytes {
+		return domain.ErrUnprocessable(
+			"storage_limit_reached",
+			fmt.Sprintf("media storage limit reached (%d of %d bytes used); delete unused media or upgrade your plan", used, e.cfg.MediaMaxTotalBytes),
+		)
+	}
+	return nil
+}
+
 func (e *Engine) buildMediaURL(asset *domain.MediaAsset) string {
 	tmpl := strings.TrimSpace(e.cfg.MediaCDNURLTemplate)
 	if tmpl == "" {
@@ -333,6 +350,11 @@ func (e *Engine) UploadMedia(ctx context.Context, siteSlug string, actor domain.
 		}, nil
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, domain.ErrInternal("failed to check media deduplication", err)
+	}
+
+	// Enforce instance-wide media storage cap BEFORE writing to storage or DB.
+	if err := e.checkTotalStorageQuota(ctx, int64(len(input.Data))); err != nil {
+		return nil, err
 	}
 
 	// Enforce per-API-key daily media byte cap BEFORE writing to storage, DB, outbox, or audit log.
@@ -547,6 +569,11 @@ func (e *Engine) CreateUploadIntent(ctx context.Context, siteSlug string, actor 
 	now := e.now()
 	expiresAt, err := validateMediaExpiresAt(input.IsEphemeral, input.ExpiresAt, now)
 	if err != nil {
+		return nil, err
+	}
+
+	// Enforce instance-wide media storage cap BEFORE allocating a presigned upload intent.
+	if err := e.checkTotalStorageQuota(ctx, input.ByteSize); err != nil {
 		return nil, err
 	}
 

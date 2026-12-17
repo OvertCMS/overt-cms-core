@@ -84,6 +84,7 @@ type Config struct {
 	MediaLocalDir             string
 	MediaMaxDirectBytes       int64
 	MediaMaxPresignedBytes    int64
+	MediaMaxTotalBytes        int64
 	MediaMaxConcurrentStreams int
 	MediaCDNURLTemplate       string
 

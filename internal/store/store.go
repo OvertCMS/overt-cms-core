@@ -582,6 +582,7 @@ type MediaStore interface {
 	UpdateMetadataAtomic(ctx context.Context, siteID, id string, patch MediaMetadataPatch) (*domain.MediaAsset, error)
 	DeleteAtomicReturningKeys(ctx context.Context, siteID, id string, allowedStatuses []domain.MediaStatus, requireUnreferenced bool) (*MediaDeletedKeys, error)
 	DeleteExpiredEphemeralReturningKeys(ctx context.Context, siteID, id string, now time.Time) (*MediaDeletedKeys, error)
+	TotalSizeBytes(ctx context.Context) (int64, error)
 	DeleteStaleUploadReturningKeys(ctx context.Context, siteID, id string, pendingCutoff, processingCutoff time.Time) (*MediaDeletedKeys, error)
 	ListStaleUploads(ctx context.Context, pendingOlderThan, processingOlderThan time.Time, limit int) ([]domain.MediaAsset, error)
 }

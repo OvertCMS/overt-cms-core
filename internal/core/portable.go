@@ -317,6 +317,124 @@ func (e *Engine) ExportSiteNDJSON(ctx context.Context, siteSlug string, w io.Wri
 	return summary, nil
 }
 
+// ExportAllSitesNDJSON exports every site in the default organization sequentially as concatenated
+// standard portable NDJSON sections (default site first, then remaining sites sorted by slug).
+// Single-site instances emit byte-for-byte identical output to ExportSiteNDJSON.
+func (e *Engine) ExportAllSitesNDJSON(ctx context.Context, w io.Writer) ([]*ExportSummary, error) {
+	sites, err := e.ListSites(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defaultSlug := e.DefaultSiteSlug()
+	sort.Slice(sites, func(i, j int) bool {
+		if sites[i].Slug == defaultSlug {
+			return true
+		}
+		if sites[j].Slug == defaultSlug {
+			return false
+		}
+		return sites[i].Slug < sites[j].Slug
+	})
+	summaries := make([]*ExportSummary, 0, len(sites))
+	for _, s := range sites {
+		sum, err := e.ExportSiteNDJSON(ctx, s.Slug, w)
+		if err != nil {
+			return summaries, err
+		}
+		summaries = append(summaries, sum)
+	}
+	return summaries, nil
+}
+
+// ImportAllSitesNDJSON imports a single-site or multi-site NDJSON archive created by
+// ExportSiteNDJSON / ExportAllSitesNDJSON. Each "header" record starts a site section; when
+// targetSiteSlug is empty or multiple sections are present, each section restores into its own
+// header siteSlug (creating the site automatically if missing when dryRun is false).
+func (e *Engine) ImportAllSitesNDJSON(ctx context.Context, fallbackSiteSlug string, r io.Reader, dryRun bool) ([]*ImportSummary, error) {
+	type siteSection struct {
+		slug  string
+		lines [][]byte
+	}
+	br := bufio.NewReaderSize(r, 64*1024)
+	var sections []siteSection
+	totalRead := 0
+	for {
+		rawLine, eof, readErr := readBoundedNDJSONLine(br, maxPortableRecordBytes)
+		if readErr != nil {
+			return nil, domain.ErrBadRequest("import_read_error", fmt.Sprintf("failed reading NDJSON stream: %v", readErr))
+		}
+		totalRead += len(rawLine)
+		if totalRead > MaxPortableArchiveBytes {
+			return nil, domain.ErrBadRequest("import_too_large", fmt.Sprintf("NDJSON archive exceeds maximum total size of %d bytes", MaxPortableArchiveBytes))
+		}
+		trimmed := bytes.TrimSpace(rawLine)
+		if len(trimmed) > 0 {
+			var probe struct {
+				Type string          `json:"type"`
+				Data json.RawMessage `json:"data"`
+			}
+			if json.Unmarshal(trimmed, &probe) == nil && probe.Type == "header" {
+				var hdr ExportHeader
+				_ = json.Unmarshal(probe.Data, &hdr)
+				sections = append(sections, siteSection{slug: strings.TrimSpace(hdr.SiteSlug)})
+			}
+			if len(sections) == 0 {
+				sections = append(sections, siteSection{slug: fallbackSiteSlug})
+			}
+			lineCopy := make([]byte, len(trimmed)+1)
+			copy(lineCopy, trimmed)
+			lineCopy[len(trimmed)] = '\n'
+			sections[len(sections)-1].lines = append(sections[len(sections)-1].lines, lineCopy)
+		}
+		if eof {
+			break
+		}
+	}
+	if len(sections) == 0 {
+		sum, err := e.ImportSiteNDJSON(ctx, fallbackSiteSlug, bytes.NewReader(nil), dryRun)
+		return []*ImportSummary{sum}, err
+	}
+	// Single-site archive targeting an explicit site slug honors fallbackSiteSlug directly.
+	if len(sections) == 1 && fallbackSiteSlug != "" {
+		var buf bytes.Buffer
+		for _, l := range sections[0].lines {
+			buf.Write(l)
+		}
+		sum, err := e.ImportSiteNDJSON(ctx, fallbackSiteSlug, &buf, dryRun)
+		return []*ImportSummary{sum}, err
+	}
+
+	summaries := make([]*ImportSummary, 0, len(sections))
+	for _, sec := range sections {
+		slug := sec.slug
+		if slug == "" {
+			slug = fallbackSiteSlug
+		}
+		if slug == "" {
+			slug = e.DefaultSiteSlug()
+		}
+		if _, err := e.GetSite(ctx, slug); err != nil {
+			if !dryRun {
+				if _, cErr := e.CreateSite(ctx, CreateSiteInput{Name: slug, Slug: slug}); cErr != nil {
+					return summaries, cErr
+				}
+			}
+		}
+		var buf bytes.Buffer
+		for _, l := range sec.lines {
+			buf.Write(l)
+		}
+		sum, err := e.ImportSiteNDJSON(ctx, slug, &buf, dryRun)
+		if sum != nil {
+			summaries = append(summaries, sum)
+		}
+		if err != nil {
+			return summaries, err
+		}
+	}
+	return summaries, nil
+}
+
 // ImportSiteNDJSON parses and validates a portable NDJSON archive.
 // When dryRun is true, ZERO writes are made to the database and a full ImportSummary is returned.
 // When dryRun is false, records are imported idempotently into the target site.
