@@ -1531,7 +1531,7 @@ func (e *Engine) PurgeSite(ctx context.Context, siteSlug string) error {
 	}
 
 	if e.mediaStorage != nil && len(mediaKeys) > 0 {
-		cleanCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		for _, k := range mediaKeys {
 			_ = e.mediaStorage.Delete(cleanCtx, k)
