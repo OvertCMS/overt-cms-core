@@ -1726,6 +1726,42 @@
         }
       }
     },
+    "/admin-api/v1/sites/trash": {
+      "get": {
+        "operationId": "adminListTrashedSites",
+        "tags": [
+          "Sites"
+        ],
+        "summary": "List trashed sites",
+        "description": "Requires `site.manage` and an unrestricted admin role.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sites": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Site"
+                      }
+                    }
+                  },
+                  "required": [
+                    "sites"
+                  ]
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/admin-api/v1/sites/{siteSlug}": {
       "get": {
         "operationId": "adminGetSite",
@@ -1788,6 +1824,85 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteEnvelope"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "adminDeleteSite",
+        "tags": [
+          "Sites"
+        ],
+        "summary": "Move a non-default site to trash or permanently purge it",
+        "description": "Soft-deletes a non-default site by default, taking all of its endpoints offline while leaving sibling sites untouched. Pass `?permanent=true` to permanently purge a trashed site. Requires `site.manage` and an unrestricted admin role.",
+        "parameters": [
+          {
+            "name": "siteSlug",
+            "in": "path",
+            "description": "Site slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "permanent",
+            "in": "query",
+            "description": "When `true`, permanently purges a trashed site and all data scoped strictly to its site_id.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/admin-api/v1/sites/{siteSlug}/restore": {
+      "post": {
+        "operationId": "adminRestoreSite",
+        "tags": [
+          "Sites"
+        ],
+        "summary": "Restore a trashed site",
+        "description": "Restores a soft-deleted site back to active status. Requires `site.manage` and an unrestricted admin role.",
+        "parameters": [
+          {
+            "name": "siteSlug",
+            "in": "path",
+            "description": "Site slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
