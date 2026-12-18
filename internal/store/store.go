@@ -118,7 +118,12 @@ type SiteStore interface {
 	Create(ctx context.Context, site *domain.Site) error
 	GetByID(ctx context.Context, id string) (*domain.Site, error)
 	GetBySlug(ctx context.Context, orgID, slug string) (*domain.Site, error)
+	GetDeletedBySlug(ctx context.Context, orgID, slug string) (*domain.Site, error)
 	ListByOrg(ctx context.Context, orgID string) ([]domain.Site, error)
+	ListDeletedByOrg(ctx context.Context, orgID string) ([]domain.Site, error)
+	SoftDelete(ctx context.Context, siteID string, deletedAt time.Time) error
+	Restore(ctx context.Context, siteID string, updatedAt time.Time) error
+	HardDelete(ctx context.Context, siteID string) error
 	Update(ctx context.Context, site *domain.Site) error
 	UpdateMetadata(ctx context.Context, site *domain.Site) error
 	UpdateMetadataSafe(ctx context.Context, site *domain.Site, expectedMetadataVersion int64) error

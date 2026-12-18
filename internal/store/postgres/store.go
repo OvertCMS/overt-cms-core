@@ -569,9 +569,9 @@ func (s *siteStore) GetByID(ctx context.Context, id string) (*domain.Site, error
 			default_locale, locales, instruction,
 			visibility_settings_json,
 			agent_writes_paused, metadata_version, schema_version, schema_fingerprint,
-			created_at, updated_at
+			created_at, updated_at, deleted_at
 		FROM sites
-		WHERE id = $1
+		WHERE id = $1 AND deleted_at IS NULL
 	`, id)
 	return scanSite(row)
 }
@@ -586,9 +586,26 @@ func (s *siteStore) GetBySlug(ctx context.Context, orgID, slug string) (*domain.
 			default_locale, locales, instruction,
 			visibility_settings_json,
 			agent_writes_paused, metadata_version, schema_version, schema_fingerprint,
-			created_at, updated_at
+			created_at, updated_at, deleted_at
 		FROM sites
-		WHERE organization_id = $1 AND slug = $2
+		WHERE organization_id = $1 AND slug = $2 AND deleted_at IS NULL
+	`, orgID, slug)
+	return scanSite(row)
+}
+
+func (s *siteStore) GetDeletedBySlug(ctx context.Context, orgID, slug string) (*domain.Site, error) {
+	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	row := s.pool.QueryRow(qctx, `
+		SELECT
+			id, organization_id, slug, name, base_url, timezone,
+			default_locale, locales, instruction,
+			visibility_settings_json,
+			agent_writes_paused, metadata_version, schema_version, schema_fingerprint,
+			created_at, updated_at, deleted_at
+		FROM sites
+		WHERE organization_id = $1 AND slug = $2 AND deleted_at IS NOT NULL
 	`, orgID, slug)
 	return scanSite(row)
 }
@@ -603,9 +620,9 @@ func (s *siteStore) ListByOrg(ctx context.Context, orgID string) ([]domain.Site,
 			default_locale, locales, instruction,
 			visibility_settings_json,
 			agent_writes_paused, metadata_version, schema_version, schema_fingerprint,
-			created_at, updated_at
+			created_at, updated_at, deleted_at
 		FROM sites
-		WHERE organization_id = $1
+		WHERE organization_id = $1 AND deleted_at IS NULL
 		ORDER BY created_at ASC, id ASC
 	`, orgID)
 	if err != nil {
@@ -625,6 +642,88 @@ func (s *siteStore) ListByOrg(ctx context.Context, orgID string) ([]domain.Site,
 		return nil, mapPGErr(err)
 	}
 	return out, nil
+}
+
+func (s *siteStore) ListDeletedByOrg(ctx context.Context, orgID string) ([]domain.Site, error) {
+	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	rows, err := s.pool.Query(qctx, `
+		SELECT
+			id, organization_id, slug, name, base_url, timezone,
+			default_locale, locales, instruction,
+			visibility_settings_json,
+			agent_writes_paused, metadata_version, schema_version, schema_fingerprint,
+			created_at, updated_at, deleted_at
+		FROM sites
+		WHERE organization_id = $1 AND deleted_at IS NOT NULL
+		ORDER BY deleted_at DESC, id ASC
+	`, orgID)
+	if err != nil {
+		return nil, mapPGErr(err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.Site, 0)
+	for rows.Next() {
+		site, err := scanSite(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *site)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapPGErr(err)
+	}
+	return out, nil
+}
+
+func (s *siteStore) SoftDelete(ctx context.Context, siteID string, deletedAt time.Time) error {
+	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
+	defer cancel()
+	ts := deletedAt.UTC()
+	tag, err := s.pool.Exec(qctx, `
+		UPDATE sites SET deleted_at = $1, updated_at = $2
+		WHERE id = $3 AND deleted_at IS NULL
+	`, ts, ts, siteID)
+	if err != nil {
+		return mapPGErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+func (s *siteStore) Restore(ctx context.Context, siteID string, updatedAt time.Time) error {
+	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tag, err := s.pool.Exec(qctx, `
+		UPDATE sites SET deleted_at = NULL, updated_at = $1
+		WHERE id = $2 AND deleted_at IS NOT NULL
+	`, updatedAt.UTC(), siteID)
+	if err != nil {
+		return mapPGErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+func (s *siteStore) HardDelete(ctx context.Context, siteID string) error {
+	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tag, err := s.pool.Exec(qctx, `
+		DELETE FROM sites WHERE id = $1 AND deleted_at IS NOT NULL
+	`, siteID)
+	if err != nil {
+		return mapPGErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return nil
 }
 
 func (s *siteStore) Update(ctx context.Context, site *domain.Site) error {
@@ -891,6 +990,7 @@ func scanSite(row pgx.Row) (*domain.Site, error) {
 		site           domain.Site
 		localesJSON    []byte
 		visibilityJSON []byte
+		deletedAt      *time.Time
 	)
 	if err := row.Scan(
 		&site.ID,
@@ -909,6 +1009,7 @@ func scanSite(row pgx.Row) (*domain.Site, error) {
 		&site.SchemaFingerprint,
 		&site.CreatedAt,
 		&site.UpdatedAt,
+		&deletedAt,
 	); err != nil {
 		return nil, mapPGErr(err)
 	}
@@ -919,6 +1020,10 @@ func scanSite(row pgx.Row) (*domain.Site, error) {
 	site.Visibility = domain.ParseVisibilitySettings(visibilityJSON)
 	site.CreatedAt = site.CreatedAt.UTC()
 	site.UpdatedAt = site.UpdatedAt.UTC()
+	if deletedAt != nil {
+		utc := deletedAt.UTC()
+		site.DeletedAt = &utc
+	}
 	site.Normalize()
 	return &site, nil
 }

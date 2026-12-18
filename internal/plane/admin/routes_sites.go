@@ -49,9 +49,72 @@ func registerSiteRoutes(authed chi.Router, engine *core.Engine) {
 		httpx.WriteJSON(w, http.StatusCreated, map[string]any{"site": site})
 	})
 
+	authed.Get("/admin-api/v1/sites/trash", func(w http.ResponseWriter, r *http.Request) {
+		if err := httpx.CheckAdminCapability(r, auth.CapSiteManage); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		if err := requireUnrestrictedAdmin(httpx.AuthUserFromContext(r.Context())); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		sites, err := engine.ListDeletedSites(r.Context())
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"sites": sites})
+	})
+
 	authed.Get("/admin-api/v1/sites/{siteSlug}", func(w http.ResponseWriter, r *http.Request) {
 		slug := chi.URLParam(r, "siteSlug")
 		site, err := engine.GetSite(r.Context(), slug)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"site": site})
+	})
+
+	authed.Delete("/admin-api/v1/sites/{siteSlug}", func(w http.ResponseWriter, r *http.Request) {
+		if err := httpx.CheckAdminCapability(r, auth.CapSiteManage); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		if err := requireUnrestrictedAdmin(httpx.AuthUserFromContext(r.Context())); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		slug := chi.URLParam(r, "siteSlug")
+		ctx := core.WithActor(r.Context(), httpx.AdminActorFromRequest(r))
+		if r.URL.Query().Get("permanent") == "true" {
+			if err := engine.PurgeSite(ctx, slug); err != nil {
+				httpx.WriteError(w, err)
+				return
+			}
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"purged": true, "slug": slug})
+			return
+		}
+		site, err := engine.TrashSite(ctx, slug)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"site": site})
+	})
+
+	authed.Post("/admin-api/v1/sites/{siteSlug}/restore", func(w http.ResponseWriter, r *http.Request) {
+		if err := httpx.CheckAdminCapability(r, auth.CapSiteManage); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		if err := requireUnrestrictedAdmin(httpx.AuthUserFromContext(r.Context())); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		slug := chi.URLParam(r, "siteSlug")
+		ctx := core.WithActor(r.Context(), httpx.AdminActorFromRequest(r))
+		site, err := engine.RestoreSite(ctx, slug)
 		if err != nil {
 			httpx.WriteError(w, err)
 			return

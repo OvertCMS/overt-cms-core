@@ -335,6 +335,14 @@ func (e *Engine) AuthenticateAPIKey(ctx context.Context, plaintext, remoteIP str
 	if key.RevokedAt != nil {
 		return nil, domain.ErrUnauthorizedCode("api_key_revoked", "API key has been revoked")
 	}
+	if strings.TrimSpace(key.SiteID) != "" {
+		if _, siteErr := e.store.Sites().GetByID(ctx, key.SiteID); siteErr != nil {
+			if errors.Is(siteErr, store.ErrNotFound) {
+				return nil, domain.ErrUnauthorizedCode("site_unavailable", "API key belongs to a trashed or unavailable site")
+			}
+			return nil, domain.ErrInternal("failed to verify site availability for api key", siteErr)
+		}
+	}
 	now := e.now()
 	if key.ExpiresAt != nil && !key.ExpiresAt.After(now) {
 		return nil, domain.ErrUnauthorizedCode("api_key_expired", "API key has expired")

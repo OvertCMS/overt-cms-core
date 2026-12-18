@@ -97,6 +97,7 @@ type Site struct {
 	SchemaFingerprint string             `json:"schemaFingerprint"`
 	CreatedAt         time.Time          `json:"createdAt"`
 	UpdatedAt         time.Time          `json:"updatedAt"`
+	DeletedAt         *time.Time         `json:"deletedAt,omitempty"`
 }
 
 // Normalize ensures JSON-sensitive defaults (empty slices / JSON objects) are valid.

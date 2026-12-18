@@ -1165,6 +1165,13 @@ func (e *Engine) CreateSite(ctx context.Context, input CreateSiteInput) (*domain
 			Code:    "invalid_slug",
 			Message: "site slug must be 1 to 63 lowercase letters, digits, or single hyphens",
 		})
+	} else if slug == "trash" {
+		issues = append(issues, domain.ValidationIssue{
+			Field:   "slug",
+			Label:   "Site Slug",
+			Code:    "reserved_slug",
+			Message: "site slug \"trash\" is reserved",
+		})
 	}
 
 	baseURL := strings.TrimSpace(input.BaseURL)
@@ -1265,6 +1272,12 @@ func (e *Engine) CreateSite(ctx context.Context, input CreateSiteInput) (*domain
 		return nil, domain.ErrValidation("site creation failed validation", issues...)
 	}
 
+	if trashed, tErr := e.store.Sites().GetDeletedBySlug(ctx, org.ID, slug); tErr == nil && trashed != nil {
+		return nil, domain.ErrConflict("site_slug_in_trash", fmt.Sprintf("a site with slug %q is in Trash; restore or permanently delete it first", slug))
+	} else if tErr != nil && !errors.Is(tErr, store.ErrNotFound) {
+		return nil, domain.ErrInternal("failed to check trashed sites", tErr)
+	}
+
 	now := e.now()
 	candidate := &domain.Site{
 		ID:                domain.NewID(),
@@ -1318,6 +1331,236 @@ func (e *Engine) CreateSite(ctx context.Context, input CreateSiteInput) (*domain
 		},
 	})
 	return candidate, nil
+}
+
+// ListDeletedSites lists all soft-deleted (trashed) sites in the default organization.
+func (e *Engine) ListDeletedSites(ctx context.Context) ([]domain.Site, error) {
+	org, err := e.store.Organizations().GetBySlug(ctx, DefaultOrgSlug)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, domain.ErrNotFound("organization_not_found", "default organization not found")
+		}
+		return nil, domain.ErrInternal("failed to load organization", err)
+	}
+	sites, err := e.store.Sites().ListDeletedByOrg(ctx, org.ID)
+	if err != nil {
+		return nil, domain.ErrInternal("failed to list trashed sites", err)
+	}
+	if sites == nil {
+		sites = []domain.Site{}
+	}
+	return sites, nil
+}
+
+// TrashSite soft-deletes a non-default site so all of its endpoints immediately stop serving
+// while keeping its isolated data recoverable until restored or permanently purged.
+func (e *Engine) TrashSite(ctx context.Context, siteSlug string) (*domain.Site, error) {
+	siteSlug = strings.TrimSpace(siteSlug)
+	if strings.EqualFold(siteSlug, e.DefaultSiteSlug()) {
+		return nil, domain.ErrForbidden("cannot_trash_default_site", "the primary default site cannot be moved to trash")
+	}
+	site, err := e.GetSite(ctx, siteSlug)
+	if err != nil {
+		return nil, err
+	}
+	if strings.EqualFold(site.Slug, e.DefaultSiteSlug()) {
+		return nil, domain.ErrForbidden("cannot_trash_default_site", "the primary default site cannot be moved to trash")
+	}
+
+	now := e.now()
+	if err := e.store.Sites().SoftDelete(ctx, site.ID, now); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, domain.ErrNotFound("site_not_found", fmt.Sprintf("site %q not found", siteSlug))
+		}
+		return nil, domain.ErrInternal("failed to move site to trash", err)
+	}
+
+	e.InvalidateDeliveryCache(ctx, "site:"+site.Slug)
+	e.siteFPCacheMu.Lock()
+	for k := range e.siteFPCache {
+		if k.siteID == site.ID {
+			delete(e.siteFPCache, k)
+		}
+	}
+	e.siteFPCacheMu.Unlock()
+
+	deletedAt := now.UTC()
+	site.DeletedAt = &deletedAt
+	site.UpdatedAt = deletedAt
+
+	e.RecordAudit(ctx, AuditEvent{
+		OrganizationID: site.OrganizationID,
+		SiteID:         site.ID,
+		Actor:          ActorFromContext(ctx),
+		Action:         "site.trashed",
+		ResourceType:   "site",
+		ResourceID:     site.ID,
+		DiffSummary: map[string]any{
+			"slug": site.Slug,
+			"name": site.Name,
+		},
+	})
+	return site, nil
+}
+
+// RestoreSite restores a previously trashed site back to active status.
+func (e *Engine) RestoreSite(ctx context.Context, siteSlug string) (*domain.Site, error) {
+	org, err := e.store.Organizations().GetBySlug(ctx, DefaultOrgSlug)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, domain.ErrNotFound("organization_not_found", "default organization not found")
+		}
+		return nil, domain.ErrInternal("failed to load organization", err)
+	}
+
+	site, err := e.store.Sites().GetDeletedBySlug(ctx, org.ID, strings.TrimSpace(siteSlug))
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, domain.ErrNotFound("site_not_in_trash", fmt.Sprintf("trashed site %q not found", siteSlug))
+		}
+		return nil, domain.ErrInternal("failed to load trashed site", err)
+	}
+
+	existingSites, err := e.store.Sites().ListByOrg(ctx, org.ID)
+	if err != nil {
+		return nil, domain.ErrInternal("failed to list sites", err)
+	}
+	if e.cfg.MaxSites > 0 && len(existingSites) >= e.cfg.MaxSites {
+		apiErr := domain.ErrForbidden("site_limit_reached", fmt.Sprintf("this workspace has reached its limit of %d sites", e.cfg.MaxSites))
+		apiErr.Details = map[string]any{
+			"maxSites":     e.cfg.MaxSites,
+			"currentSites": len(existingSites),
+		}
+		return nil, apiErr
+	}
+
+	now := e.now()
+	if err := e.store.Sites().Restore(ctx, site.ID, now); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, domain.ErrNotFound("site_not_in_trash", fmt.Sprintf("trashed site %q not found", siteSlug))
+		}
+		return nil, domain.ErrInternal("failed to restore site", err)
+	}
+
+	e.InvalidateDeliveryCache(ctx, "site:"+site.Slug)
+	restored, err := e.store.Sites().GetBySlug(ctx, org.ID, site.Slug)
+	if err != nil {
+		site.DeletedAt = nil
+		site.UpdatedAt = now.UTC()
+		restored = site
+	}
+
+	e.RecordAudit(ctx, AuditEvent{
+		OrganizationID: org.ID,
+		SiteID:         restored.ID,
+		Actor:          ActorFromContext(ctx),
+		Action:         "site.restored",
+		ResourceType:   "site",
+		ResourceID:     restored.ID,
+		DiffSummary: map[string]any{
+			"slug": restored.Slug,
+			"name": restored.Name,
+		},
+	})
+	return restored, nil
+}
+
+// PurgeSite permanently deletes a trashed site and all data scoped strictly to its site_id,
+// leaving sibling sites in the same organization completely untouched.
+func (e *Engine) PurgeSite(ctx context.Context, siteSlug string) error {
+	siteSlug = strings.TrimSpace(siteSlug)
+	if strings.EqualFold(siteSlug, e.DefaultSiteSlug()) {
+		return domain.ErrForbidden("cannot_delete_default_site", "the primary default site cannot be deleted")
+	}
+	org, err := e.store.Organizations().GetBySlug(ctx, DefaultOrgSlug)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return domain.ErrNotFound("organization_not_found", "default organization not found")
+		}
+		return domain.ErrInternal("failed to load organization", err)
+	}
+
+	site, err := e.store.Sites().GetDeletedBySlug(ctx, org.ID, siteSlug)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return domain.ErrNotFound("site_not_in_trash", fmt.Sprintf("trashed site %q not found; move the site to Trash first", siteSlug))
+		}
+		return domain.ErrInternal("failed to load trashed site", err)
+	}
+	if strings.EqualFold(site.Slug, e.DefaultSiteSlug()) {
+		return domain.ErrForbidden("cannot_delete_default_site", "the primary default site cannot be deleted")
+	}
+
+	// Collect storage keys belonging exclusively to this site before cascading DB rows.
+	var mediaKeys []string
+	var mediaCursor *store.MediaCursor
+	for {
+		page, listErr := e.store.Media().List(ctx, store.MediaListQuery{
+			SiteID: site.ID,
+			Limit:  100,
+			Cursor: mediaCursor,
+		})
+		if listErr != nil {
+			return domain.ErrInternal("failed to enumerate site media for purge", listErr)
+		}
+		for _, a := range page.Assets {
+			if strings.TrimSpace(a.StorageKey) != "" {
+				mediaKeys = append(mediaKeys, a.StorageKey)
+			}
+			if strings.TrimSpace(a.QuarantineKey) != "" {
+				mediaKeys = append(mediaKeys, a.QuarantineKey)
+			}
+		}
+		if !page.HasMore || page.NextCursor == "" {
+			break
+		}
+		nextCur, curErr := store.DecodeMediaCursor(page.NextCursor)
+		if curErr != nil {
+			break
+		}
+		mediaCursor = nextCur
+	}
+
+	// HardDelete removes only this site row; foreign keys with ON DELETE CASCADE remove
+	// strictly the rows bound to this site_id.
+	if err := e.store.Sites().HardDelete(ctx, site.ID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return domain.ErrNotFound("site_not_in_trash", fmt.Sprintf("trashed site %q not found", siteSlug))
+		}
+		return domain.ErrInternal("failed to permanently delete site", err)
+	}
+
+	if e.mediaStorage != nil && len(mediaKeys) > 0 {
+		cleanCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		for _, k := range mediaKeys {
+			_ = e.mediaStorage.Delete(cleanCtx, k)
+		}
+	}
+
+	e.InvalidateDeliveryCache(ctx, "site:"+site.Slug)
+	e.siteFPCacheMu.Lock()
+	for k := range e.siteFPCache {
+		if k.siteID == site.ID {
+			delete(e.siteFPCache, k)
+		}
+	}
+	e.siteFPCacheMu.Unlock()
+
+	e.RecordAudit(ctx, AuditEvent{
+		OrganizationID: org.ID,
+		SiteID:         site.ID,
+		Actor:          ActorFromContext(ctx),
+		Action:         "site.purged",
+		ResourceType:   "site",
+		ResourceID:     site.ID,
+		DiffSummary: map[string]any{
+			"slug":              site.Slug,
+			"name":              site.Name,
+			"deletedMediaFiles": len(mediaKeys),
+		},
+	})
+	return nil
 }
 
 // UpdateSiteInput defines partial PATCH fields for updating a site.
