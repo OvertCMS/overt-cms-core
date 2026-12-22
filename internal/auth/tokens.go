@@ -33,7 +33,7 @@ const (
 	tokenUseAccess           = "access"
 	tokenUseMFAChallenge     = "mfa_challenge"
 	tokenUseManagedSSO       = "managed_sso"
-	tokenUseManagedSSORevoke = "managed_sso_revoke"
+	tokenUseManagedSSORevoke = "managed_sso_revoke" //nolint:gosec // JWT token-use claim discriminator, not a secret
 
 	managedSSOMaxLifetime = 2 * time.Minute
 

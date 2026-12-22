@@ -502,6 +502,56 @@
         "security": []
       }
     },
+    "/admin-api/v1/auth/managed-sso/revoke": {
+      "post": {
+        "operationId": "adminManagedSSORevoke",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Revoke Managed Cloud SSO sessions for a control-plane user",
+        "description": "Consumes a short-lived single-use HS256 Managed Cloud SSO revocation token and revokes all active managed-SSO sessions tagged with that control-plane user without affecting local sessions. Enabled only when `OVERTCMS_MANAGED_MODE=true`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "Short-lived single-use Managed Cloud SSO revocation JWT."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK — returns the count of revoked managed-SSO sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revoked": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
     "/admin-api/v1/invitations/accept": {
       "post": {
         "operationId": "adminAcceptInvitation",
