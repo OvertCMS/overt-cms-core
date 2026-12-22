@@ -3,7 +3,7 @@
   "info": {
     "title": "OvertCMS Agent API",
     "version": "1.0.0",
-    "description": "API for AI agents and automation. Authenticate with a scoped API key (`Authorization: Bearer ocms_...`); cookies and human tokens are rejected. Each key has scopes (`schema:read`, `schema:write`, `site:read`, `site:write`, `entries:read`, `entries:write`, `entries:publish`, `entries:delete`, `media:read`, `media:write`, `media:delete`), optional per-post-type access, IP allowlist, rate limit and daily write caps. Admins can pause all agent writes per site (kill switch → `503 agent_writes_paused`).\n\nWrites accept `Idempotency-Key` and `If-Schema-Fingerprint`. The same operations are available as MCP tools at `POST /mcp`.\n\nSite selection: requests target the instance's default site unless they name another one with the `X-OvertCMS-Site` header or the `?site=` query parameter (header wins). API keys only work for the site they were issued for.",
+    "description": "API for AI agents and automation. Authenticate with a scoped API key (`Authorization: Bearer ocms_...`); cookies and human tokens are rejected. Each key has scopes (`schema:read`, `schema:write`, `site:read`, `site:write`, `entries:read`, `entries:write`, `entries:publish`, `entries:delete`, `media:read`, `media:write`, `media:delete`), optional per-post-type access, IP allowlist, rate limit and daily write caps. Admins can pause all agent writes per site (kill switch \u2192 `503 agent_writes_paused`).\n\nWrites accept `Idempotency-Key` and `If-Schema-Fingerprint`. The same operations are available as MCP tools at `POST /mcp`.\n\nSite selection: requests target the instance's default site unless they name another one with the `X-OvertCMS-Site` header or the `?site=` query parameter (header wins). API keys only work for the site they were issued for.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -51,6 +51,10 @@
     {
       "name": "Meta",
       "description": "API description."
+    },
+    {
+      "name": "Forms",
+      "description": "Headless form buckets and stored submissions."
     }
   ],
   "paths": {
@@ -3178,6 +3182,305 @@
         },
         "security": []
       }
+    },
+    "/agent/v1/forms": {
+      "get": {
+        "operationId": "agentListForms",
+        "tags": [
+          "Forms"
+        ],
+        "summary": "List site forms",
+        "responses": {
+          "200": {
+            "description": "Site forms with submission counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "agentCreateForm",
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Create a headless form bucket",
+        "responses": {
+          "201": {
+            "description": "Form created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Slug already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFormInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/v1/forms/{slug}": {
+      "get": {
+        "operationId": "agentGetForm",
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Get a form by slug or ID",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Form slug or ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Form details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "agentUpdateForm",
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Update a form bucket",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Form slug or ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Form updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or slug conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFormInput"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "agentDeleteForm",
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Delete a form bucket and its submissions",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Form slug or ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Form deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/v1/forms/{slug}/submissions": {
+      "get": {
+        "operationId": "agentListFormSubmissions",
+        "tags": [
+          "Forms"
+        ],
+        "summary": "List submissions for a form",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Form slug or ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Filter by new, read, spam, or archived.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "starred",
+            "in": "query",
+            "description": "Filter by starred (true or false).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search across submission data, metadata, and notes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (1-200).",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Keyset pagination cursor.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated form submissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3987,57 +4290,140 @@
       "EntryVersionDiff": {
         "type": "object",
         "properties": {
-          "entryId": { "type": "string" },
-          "postType": { "type": "string" },
-          "fromVersion": { "type": "integer" },
-          "toVersion": { "type": "integer" },
-          "fromStatus": { "type": "string" },
-          "toStatus": { "type": "string" },
-          "statusChanged": { "type": "boolean" },
-          "fromCreatedAt": { "type": "string", "format": "date-time" },
-          "toCreatedAt": { "type": "string", "format": "date-time" },
-          "fromActor": { "$ref": "#/components/schemas/Actor" },
-          "toActor": { "$ref": "#/components/schemas/Actor" },
-          "changed": { "type": "boolean" },
+          "entryId": {
+            "type": "string"
+          },
+          "postType": {
+            "type": "string"
+          },
+          "fromVersion": {
+            "type": "integer"
+          },
+          "toVersion": {
+            "type": "integer"
+          },
+          "fromStatus": {
+            "type": "string"
+          },
+          "toStatus": {
+            "type": "string"
+          },
+          "statusChanged": {
+            "type": "boolean"
+          },
+          "fromCreatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "toCreatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fromActor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "toActor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "changed": {
+            "type": "boolean"
+          },
           "summary": {
             "type": "object",
             "properties": {
-              "added": { "type": "integer" },
-              "removed": { "type": "integer" },
-              "modified": { "type": "integer" },
-              "unchanged": { "type": "integer" }
+              "added": {
+                "type": "integer"
+              },
+              "removed": {
+                "type": "integer"
+              },
+              "modified": {
+                "type": "integer"
+              },
+              "unchanged": {
+                "type": "integer"
+              }
             },
-            "required": ["added", "removed", "modified", "unchanged"]
+            "required": [
+              "added",
+              "removed",
+              "modified",
+              "unchanged"
+            ]
           },
           "fields": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
-                "field": { "type": "string" },
-                "label": { "type": "string" },
-                "fieldType": { "type": "string" },
-                "change": { "type": "string", "enum": ["added", "removed", "modified"] },
+                "field": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "fieldType": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "removed",
+                    "modified"
+                  ]
+                },
                 "before": {},
                 "after": {},
                 "richHtmlDiff": {
                   "type": "object",
                   "properties": {
-                    "beforeWordCount": { "type": "integer" },
-                    "afterWordCount": { "type": "integer" },
-                    "wordDelta": { "type": "integer" },
-                    "beforeByteLen": { "type": "integer" },
-                    "afterByteLen": { "type": "integer" },
-                    "addedBlocks": { "type": "array", "items": { "type": "string" } },
-                    "removedBlocks": { "type": "array", "items": { "type": "string" } }
+                    "beforeWordCount": {
+                      "type": "integer"
+                    },
+                    "afterWordCount": {
+                      "type": "integer"
+                    },
+                    "wordDelta": {
+                      "type": "integer"
+                    },
+                    "beforeByteLen": {
+                      "type": "integer"
+                    },
+                    "afterByteLen": {
+                      "type": "integer"
+                    },
+                    "addedBlocks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "removedBlocks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
                   }
                 }
               },
-              "required": ["field", "change"]
+              "required": [
+                "field",
+                "change"
+              ]
             }
           }
         },
-        "required": ["entryId", "postType", "fromVersion", "toVersion", "changed", "summary", "fields"]
+        "required": [
+          "entryId",
+          "postType",
+          "fromVersion",
+          "toVersion",
+          "changed",
+          "summary",
+          "fields"
+        ]
       },
       "EntryVersion": {
         "type": "object",
@@ -5409,6 +5795,293 @@
           "content",
           "etag"
         ]
+      },
+      "FormField": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "textarea",
+              "email",
+              "url",
+              "tel",
+              "number",
+              "boolean",
+              "date",
+              "select",
+              "multi_select",
+              "json"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "FormSettings": {
+        "type": "object",
+        "properties": {
+          "honeypotField": {
+            "type": "string"
+          },
+          "minSubmitMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000
+          },
+          "strictFields": {
+            "type": "boolean"
+          },
+          "allowedOrigins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "redirectUrl": {
+            "type": "string"
+          },
+          "successMessage": {
+            "type": "string"
+          },
+          "rateLimitPerMinute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "maxSubmissions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "storeRawIp": {
+            "type": "boolean"
+          },
+          "requireApiKey": {
+            "type": "boolean"
+          },
+          "notifyEmails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "captchaProvider": {
+            "type": "string",
+            "enum": [
+              "",
+              "turnstile",
+              "hcaptcha"
+            ]
+          },
+          "captchaSiteKey": {
+            "type": "string"
+          }
+        }
+      },
+      "Form": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "closed"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormField"
+            }
+          },
+          "settings": {
+            "$ref": "#/components/schemas/FormSettings"
+          },
+          "hasCaptchaSecret": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreateFormInput": {
+        "type": "object",
+        "required": [
+          "slug"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "closed"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormField"
+            }
+          },
+          "settings": {
+            "$ref": "#/components/schemas/FormSettings"
+          },
+          "captchaSecret": {
+            "type": "string"
+          }
+        }
+      },
+      "UpdateFormInput": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "closed"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormField"
+            }
+          },
+          "settings": {
+            "$ref": "#/components/schemas/FormSettings"
+          },
+          "captchaSecret": {
+            "type": "string"
+          },
+          "clearCaptchaSecret": {
+            "type": "boolean"
+          },
+          "expectedVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "FormSubmission": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "formId": {
+            "type": "string"
+          },
+          "formSlug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "read",
+              "spam",
+              "archived"
+            ]
+          },
+          "starred": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "meta": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "ipHash": {
+            "type": "string"
+          },
+          "rawIp": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "responses": {

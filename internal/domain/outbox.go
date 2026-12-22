@@ -111,6 +111,10 @@ const (
 	EventRedirectDeleted       = "redirect.deleted"
 	EventMediaCreated          = "media.created"
 	EventMediaDeleted          = "media.deleted"
+	EventFormCreated           = "form.created"
+	EventFormUpdated           = "form.updated"
+	EventFormDeleted           = "form.deleted"
+	EventFormSubmitted         = "form.submitted"
 )
 
 // DefaultWebhookMaxAttempts is the maximum number of delivery attempts before transitioning to dead_letter.
@@ -133,6 +137,10 @@ var validWebhookEvents = map[string]bool{
 	EventRedirectDeleted:       true,
 	EventMediaCreated:          true,
 	EventMediaDeleted:          true,
+	EventFormCreated:           true,
+	EventFormUpdated:           true,
+	EventFormDeleted:           true,
+	EventFormSubmitted:         true,
 }
 
 // IsValidWebhookEvent reports whether ev is a supported webhook event selector.

@@ -148,8 +148,8 @@ func TestMCPProtocolSchemaAdminSecurityAndTools(t *testing.T) {
 
 	_, schemaListResp := rpcCall(t, schemaSrv, "tools/list", nil)
 	schemaTools := schemaListResp["result"].(map[string]any)["tools"].([]any)
-	if len(schemaTools) != 14 {
-		t.Fatalf("expected 14 tools for schema_admin, got %d", len(schemaTools))
+	if len(schemaTools) != 15 {
+		t.Fatalf("expected 15 tools for schema_admin, got %d", len(schemaTools))
 	}
 
 	// 3. CRITICAL SECURITY: Direct tools/call to cms_manage_schema by agent_publisher MUST be REJECTED!

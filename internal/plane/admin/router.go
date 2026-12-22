@@ -366,6 +366,7 @@ func RegisterRoutes(r chi.Router, engine *core.Engine) {
 
 			registerContentRoutes(std, engine) // routes_content.go (entries via entryapi, operations, standard media)
 			registerWebhookRoutes(std, engine) // routes_webhooks.go
+			registerFormRoutes(std, engine)    // routes_forms.go
 		})
 
 		// Long-running Admin routes (DefaultLongRunningTimeout): portable export/import,
@@ -376,6 +377,7 @@ func RegisterRoutes(r chi.Router, engine *core.Engine) {
 
 			registerPortableRoutes(lr, engine, siteExportStageMu) // routes_portable.go
 			registerAuditLogExportRoute(lr, engine)               // routes_audit.go
+			registerFormExportRoute(lr, engine)                   // routes_forms.go
 			registerLongRunningMediaRoutes(lr, engine)            // routes_content.go
 		})
 	})

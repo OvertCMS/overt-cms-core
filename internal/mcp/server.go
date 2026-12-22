@@ -1698,6 +1698,142 @@ func (s *Server) callTool(ctx context.Context, key *domain.APIKey, name string, 
 			return toolDomainError(domain.ErrBadRequest("invalid_action", fmt.Sprintf("unsupported redirects action %q (allowed: list, create, delete)", args.Action))), nil
 		}
 
+	case "cms_manage_forms":
+		if !hasFormsWrite(key) {
+			return toolDomainError(domain.ErrForbidden("insufficient_scope", "cms_manage_forms requires forms:write scope (schema_admin preset)")), nil
+		}
+		var args struct {
+			Action             string                    `json:"action"` // list | get | create | update | delete | list_submissions
+			Slug               string                    `json:"slug"`
+			NewSlug            string                    `json:"newSlug"`
+			ID                 string                    `json:"id"`
+			Name               string                    `json:"name"`
+			Description        *string                   `json:"description"`
+			Status             string                    `json:"status"`
+			Fields             *[]domain.FormField       `json:"fields"`
+			Settings           *domain.FormSettingsPatch `json:"settings"`
+			CaptchaSecret      *string                   `json:"captchaSecret"`
+			ClearCaptchaSecret bool                      `json:"clearCaptchaSecret"`
+			ExpectedVersion    *int64                    `json:"expectedVersion"`
+			Query              string                    `json:"query"`
+			Limit              int                       `json:"limit"`
+			Cursor             string                    `json:"cursor"`
+			IdempotencyKey     string                    `json:"idempotencyKey"`
+		}
+		if err := decodeStrictArgs(rawArgs, &args); err != nil {
+			return toolDomainError(err), nil
+		}
+		if err := checkUnrestrictedSiteWriteKey(key); err != nil {
+			return toolDomainError(err), nil
+		}
+		action := strings.ToLower(strings.TrimSpace(args.Action))
+		if action == "" {
+			action = "list"
+		}
+		target := strings.TrimSpace(args.ID)
+		if target == "" {
+			target = strings.TrimSpace(args.Slug)
+		}
+		switch action {
+		case "list":
+			forms, err := s.engine.ListForms(ctx, siteSlug)
+			if err != nil {
+				return toolDomainError(err), nil
+			}
+			return toolSuccess(map[string]any{"forms": forms}), nil
+		case "get":
+			form, err := s.engine.GetForm(ctx, siteSlug, target)
+			if err != nil {
+				return toolDomainError(err), nil
+			}
+			return toolSuccess(map[string]any{"form": form}), nil
+		case "create":
+			return s.runIdempotentTool(ctx, siteSlug, actor, args.IdempotencyKey, name, rawArgs, false, func(execCtx context.Context) (int, any) {
+				if err := s.checkWriteAllowed(execCtx, key, true); err != nil {
+					return toolErrorEnvelope(err)
+				}
+				in := core.CreateFormInput{
+					Slug:   args.Slug,
+					Name:   args.Name,
+					Status: args.Status,
+				}
+				if args.Description != nil {
+					in.Description = *args.Description
+				}
+				if args.Fields != nil {
+					in.Fields = *args.Fields
+				}
+				if args.Settings != nil {
+					in.Settings = args.Settings.ApplyTo(domain.FormSettings{})
+				}
+				if args.CaptchaSecret != nil {
+					in.CaptchaSecret = *args.CaptchaSecret
+				}
+				form, err := s.engine.CreateForm(execCtx, siteSlug, actor, in)
+				if err != nil {
+					return toolErrorEnvelope(err)
+				}
+				return http.StatusCreated, map[string]any{"form": form}
+			}), nil
+		case "update":
+			return s.runIdempotentTool(ctx, siteSlug, actor, args.IdempotencyKey, name, rawArgs, false, func(execCtx context.Context) (int, any) {
+				if err := s.checkWriteAllowed(execCtx, key, true); err != nil {
+					return toolErrorEnvelope(err)
+				}
+				in := core.UpdateFormInput{
+					Description:        args.Description,
+					Fields:             args.Fields,
+					Settings:           args.Settings,
+					CaptchaSecret:      args.CaptchaSecret,
+					ClearCaptchaSecret: args.ClearCaptchaSecret,
+					ExpectedVersion:    args.ExpectedVersion,
+				}
+				if strings.TrimSpace(args.NewSlug) != "" {
+					v := args.NewSlug
+					in.Slug = &v
+				}
+				if strings.TrimSpace(args.Name) != "" {
+					v := args.Name
+					in.Name = &v
+				}
+				if strings.TrimSpace(args.Status) != "" {
+					v := args.Status
+					in.Status = &v
+				}
+				form, err := s.engine.UpdateForm(execCtx, siteSlug, target, actor, in)
+				if err != nil {
+					return toolErrorEnvelope(err)
+				}
+				return http.StatusOK, map[string]any{"form": form}
+			}), nil
+		case "delete":
+			return s.runIdempotentTool(ctx, siteSlug, actor, args.IdempotencyKey, name, rawArgs, false, func(execCtx context.Context) (int, any) {
+				if err := s.checkWriteAllowed(execCtx, key, true); err != nil {
+					return toolErrorEnvelope(err)
+				}
+				if err := s.engine.DeleteForm(execCtx, siteSlug, target, actor); err != nil {
+					return toolErrorEnvelope(err)
+				}
+				return http.StatusOK, map[string]any{"deleted": true, "id": target}
+			}), nil
+		case "list_submissions":
+			if key != nil && !auth.APIKeyHasScope(key.Preset, key.Scopes, auth.ScopeFormSubmissionsRead) {
+				return toolDomainError(domain.ErrForbidden("insufficient_scope", "list_submissions requires form_submissions:read scope")), nil
+			}
+			res, err := s.engine.ListFormSubmissions(ctx, siteSlug, target, core.FormSubmissionsFilter{
+				Status: args.Status,
+				Query:  args.Query,
+				Limit:  args.Limit,
+				Cursor: args.Cursor,
+			})
+			if err != nil {
+				return toolDomainError(err), nil
+			}
+			return toolSuccess(res), nil
+		default:
+			return toolDomainError(domain.ErrBadRequest("invalid_action", fmt.Sprintf("unsupported forms action %q (allowed: list, get, create, update, delete, list_submissions)", args.Action))), nil
+		}
+
 	default:
 		return nil, &rpcError{
 			Code:    -32601,
@@ -2022,5 +2158,45 @@ func buildToolCatalog(key *domain.APIKey) []toolDefinition {
 		)
 	}
 
+	if hasFormsWrite(key) {
+		tools = append(tools,
+			toolDefinition{
+				Name:        "cms_manage_forms",
+				Title:       "Manage Headless Forms",
+				Description: "List, inspect, create, update, or delete headless form endpoints (POST /delivery/v1/forms/{slug}/submissions) and read stored submissions (requires forms:write scope).",
+				Annotations: rwAnn("Manage Headless Forms", true, true, true),
+				InputSchema: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"action":             map[string]any{"type": "string", "enum": []string{"list", "get", "create", "update", "delete", "list_submissions"}},
+						"slug":               map[string]any{"type": "string", "description": "Form ID slug (e.g. contact, waitlist, rsvp)."},
+						"newSlug":            map[string]any{"type": "string", "description": "Optional new slug when renaming a form on update."},
+						"id":                 map[string]any{"type": "string"},
+						"name":               map[string]any{"type": "string"},
+						"description":        map[string]any{"type": "string"},
+						"status":             map[string]any{"type": "string", "enum": []string{"active", "paused", "closed", "new", "read", "spam", "archived"}},
+						"fields":             map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+						"settings":           map[string]any{"type": "object", "description": "Partial settings patch on update; unspecified settings are preserved."},
+						"captchaSecret":      map[string]any{"type": "string"},
+						"clearCaptchaSecret": map[string]any{"type": "boolean"},
+						"expectedVersion":    map[string]any{"type": "integer"},
+						"query":              map[string]any{"type": "string"},
+						"limit":              map[string]any{"type": "integer"},
+						"cursor":             map[string]any{"type": "string"},
+						"idempotencyKey":     map[string]any{"type": "string"},
+					},
+					"required": []string{"action"},
+				},
+			},
+		)
+	}
+
 	return tools
+}
+
+func hasFormsWrite(key *domain.APIKey) bool {
+	if key == nil {
+		return true
+	}
+	return auth.APIKeyHasScope(key.Preset, key.Scopes, auth.ScopeFormsWrite)
 }

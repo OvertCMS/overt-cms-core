@@ -77,6 +77,7 @@ type ExportSummary struct {
 	Media      int    `json:"media"`
 	Entries    int    `json:"entries"`
 	Redirects  int    `json:"redirects"`
+	Forms      int    `json:"forms,omitempty"`
 }
 
 // ImportSummary reports validation and application results for ImportSiteNDJSON.
@@ -89,6 +90,7 @@ type ImportSummary struct {
 	Media       int      `json:"media"`
 	Entries     int      `json:"entries"`
 	Redirects   int      `json:"redirects"`
+	Forms       int      `json:"forms,omitempty"`
 	Warnings    []string `json:"warnings,omitempty"`
 	Errors      []string `json:"errors,omitempty"`
 }
@@ -297,6 +299,22 @@ func (e *Engine) ExportSiteNDJSON(ctx context.Context, siteSlug string, w io.Wri
 		summary.Redirects++
 	}
 
+	forms, err := e.store.Forms().ListFormsBySite(ctx, site.ID)
+	if err != nil {
+		return nil, domain.ErrInternal("failed to list forms for export", err)
+	}
+	sort.Slice(forms, func(i, j int) bool { return forms[i].Slug < forms[j].Slug })
+	for _, fm := range forms {
+		fm.CaptchaSecretEncrypted = ""
+		fm.HasCaptchaSecret = false
+		fm.SubmissionCounts = nil
+		fm.LastSubmissionAt = nil
+		if err := archive.writeRecord("form", fm); err != nil {
+			return nil, err
+		}
+		summary.Forms++
+	}
+
 	e.RecordAudit(ctx, AuditEvent{
 		OrganizationID: site.OrganizationID,
 		SiteID:         site.ID,
@@ -311,6 +329,7 @@ func (e *Engine) ExportSiteNDJSON(ctx context.Context, siteSlug string, w io.Wri
 			"media":      summary.Media,
 			"entries":    summary.Entries,
 			"redirects":  summary.Redirects,
+			"forms":      summary.Forms,
 		},
 	})
 
@@ -463,6 +482,7 @@ func (e *Engine) ImportSiteNDJSON(ctx context.Context, siteSlug string, r io.Rea
 		mediaAssets []domain.MediaAsset
 		entries     []domain.Entry
 		redirects   []domain.Redirect
+		forms       []domain.Form
 	)
 
 	br := bufio.NewReaderSize(r, 64*1024)
@@ -595,6 +615,47 @@ func (e *Engine) ImportSiteNDJSON(ctx context.Context, siteSlug string, r io.Rea
 			}
 			redirects = append(redirects, red)
 			summary.Redirects++
+
+		case "form":
+			var fm domain.Form
+			if err := json.Unmarshal(rec.Data, &fm); err != nil {
+				summary.Errors = append(summary.Errors, fmt.Sprintf("line %d: invalid form record: %v", lineNum, err))
+				break
+			}
+			fm.Slug = strings.TrimSpace(strings.ToLower(fm.Slug))
+			if !formSlugRe.MatchString(fm.Slug) {
+				summary.Errors = append(summary.Errors, fmt.Sprintf("line %d: invalid form slug %q", lineNum, fm.Slug))
+				break
+			}
+			if fm.Status == "" {
+				fm.Status = domain.FormStatusActive
+			}
+			if !domain.IsValidFormStatus(fm.Status) {
+				summary.Errors = append(summary.Errors, fmt.Sprintf("line %d: form %q has invalid status %q", lineNum, fm.Slug, fm.Status))
+				break
+			}
+			if utf8.RuneCountInString(strings.TrimSpace(fm.Name)) > maxFormNameRunes {
+				summary.Errors = append(summary.Errors, fmt.Sprintf("line %d: form %q name exceeds %d characters", lineNum, fm.Slug, maxFormNameRunes))
+				break
+			}
+			if utf8.RuneCountInString(strings.TrimSpace(fm.Description)) > maxFormDescriptionRunes {
+				summary.Errors = append(summary.Errors, fmt.Sprintf("line %d: form %q description exceeds %d characters", lineNum, fm.Slug, maxFormDescriptionRunes))
+				break
+			}
+			cleanFields, err := validateFormFields(fm.Fields)
+			if err != nil {
+				summary.Errors = append(summary.Errors, fmt.Sprintf("line %d: form %q invalid fields: %v", lineNum, fm.Slug, err))
+				break
+			}
+			if _, err := validateFormSettings(fm.Settings, cleanFields); err != nil {
+				summary.Errors = append(summary.Errors, fmt.Sprintf("line %d: form %q invalid settings: %v", lineNum, fm.Slug, err))
+				break
+			}
+			if fm.Settings.CaptchaProvider != "" {
+				summary.Warnings = append(summary.Warnings, fmt.Sprintf("form %q uses %s CAPTCHA; its secret is excluded from portable archives and must be re-configured on this instance before accepting submissions", fm.Slug, fm.Settings.CaptchaProvider))
+			}
+			forms = append(forms, fm)
+			summary.Forms++
 
 		default:
 			summary.Warnings = append(summary.Warnings, fmt.Sprintf("line %d: ignored unknown record type %q", lineNum, rec.Type))
@@ -2025,6 +2086,50 @@ func (e *Engine) ImportSiteNDJSON(ctx context.Context, siteSlug string, r io.Rea
 		}
 	}
 
+	// 7. Upsert form definitions (secret-free; live submissions on target Core are never touched).
+	for _, fm := range forms {
+		fields, _ := validateFormFields(fm.Fields)
+		settings, _ := validateFormSettings(fm.Settings, fields)
+		name := strings.TrimSpace(fm.Name)
+		if name == "" {
+			name = fm.Slug
+		}
+		existing, err := e.store.Forms().GetFormBySlug(ctx, site.ID, fm.Slug)
+		if err == nil && existing != nil {
+			expectedVer := existing.Version
+			existing.Name = name
+			existing.Description = strings.TrimSpace(fm.Description)
+			existing.Status = fm.Status
+			existing.Fields = fields
+			existing.Settings = settings
+			existing.Version = expectedVer + 1
+			existing.UpdatedAt = now
+			existing.Normalize()
+			if err := e.store.Forms().UpdateFormWithVersion(ctx, existing, expectedVer); err != nil {
+				return summary, domain.ErrInternal(fmt.Sprintf("failed to update imported form %q", fm.Slug), err)
+			}
+			continue
+		}
+		newForm := &domain.Form{
+			ID:          domain.NewID(),
+			SiteID:      site.ID,
+			Slug:        fm.Slug,
+			Name:        name,
+			Description: strings.TrimSpace(fm.Description),
+			Status:      fm.Status,
+			Fields:      fields,
+			Settings:    settings,
+			Version:     1,
+			CreatedBy:   importer.ID,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		newForm.Normalize()
+		if err := e.store.Forms().CreateForm(ctx, newForm); err != nil {
+			return summary, domain.ErrInternal(fmt.Sprintf("failed to create imported form %q", fm.Slug), err)
+		}
+	}
+
 	e.RecordAudit(ctx, AuditEvent{
 		OrganizationID: site.OrganizationID,
 		SiteID:         site.ID,
@@ -2040,6 +2145,7 @@ func (e *Engine) ImportSiteNDJSON(ctx context.Context, siteSlug string, r io.Rea
 			"media":       summary.Media,
 			"entries":     summary.Entries,
 			"redirects":   summary.Redirects,
+			"forms":       summary.Forms,
 		},
 	})
 

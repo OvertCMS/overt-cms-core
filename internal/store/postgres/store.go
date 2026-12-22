@@ -55,6 +55,7 @@ type Store struct {
 	webhooks         *webhookStore
 	outbox           *outboxStore
 	leases           *leaseStore
+	forms            *formStore
 }
 
 // PoolOptions configures PostgreSQL connection pool sizing, lifetimes, and migration timeout.
@@ -150,6 +151,7 @@ func OpenWithOptions(ctx context.Context, dsn string, opts PoolOptions) (*Store,
 	s.webhooks = &webhookStore{pool: pool}
 	s.outbox = &outboxStore{pool: pool}
 	s.leases = &leaseStore{pool: pool}
+	s.forms = &formStore{pool: pool}
 	return s, nil
 }
 
@@ -264,6 +266,10 @@ func (s *Store) Outbox() store.OutboxStore {
 
 func (s *Store) Leases() store.LeaseStore {
 	return s.leases
+}
+
+func (s *Store) Forms() store.FormStore {
+	return s.forms
 }
 
 // Migrate idempotently applies all embedded PostgreSQL migrations serialized

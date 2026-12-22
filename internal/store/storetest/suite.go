@@ -4290,4 +4290,137 @@ func Run(t *testing.T, newStore func(t *testing.T) store.Store) {
 			t.Fatalf("expected member role to remain editor, got %q", gotMember.Role)
 		}
 	})
+
+	t.Run("FormStoreParity", func(t *testing.T) {
+		ctx := context.Background()
+		st := newStore(t)
+		if err := st.Migrate(ctx); err != nil {
+			t.Fatalf("migrate: %v", err)
+		}
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		suffix := domain.NewID()
+		org := &domain.Organization{
+			ID: domain.NewID(), Slug: "forms-org-" + suffix, Name: "Forms Org",
+			CreatedAt: now, UpdatedAt: now,
+		}
+		if err := st.Organizations().Create(ctx, org); err != nil {
+			t.Fatalf("create org: %v", err)
+		}
+		site := &domain.Site{
+			ID: domain.NewID(), OrganizationID: org.ID,
+			Slug: "forms-site-" + suffix, Name: "Forms Site",
+			DefaultLocale: "en", Locales: []string{"en"},
+			CreatedAt: now, UpdatedAt: now,
+		}
+		if err := st.Sites().Create(ctx, site); err != nil {
+			t.Fatalf("create site: %v", err)
+		}
+
+		fm := &domain.Form{
+			ID: domain.NewID(), SiteID: site.ID, Slug: "contact", Name: "Contact",
+			Status: domain.FormStatusActive, CaptchaSecretEncrypted: "enc-old",
+			Version: 1, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := st.Forms().CreateForm(ctx, fm); err != nil {
+			t.Fatalf("CreateForm: %v", err)
+		}
+
+		// Optimistic locking conflict on stale version.
+		fm.Version = 2
+		if err := st.Forms().UpdateFormWithVersion(ctx, fm, 99); !errors.Is(err, store.ErrVersionConflict) {
+			t.Fatalf("expected ErrVersionConflict, got %v", err)
+		}
+
+		// Compare-and-swap CAPTCHA secret rotation.
+		ok, err := st.Forms().RotateCaptchaSecretEncrypted(ctx, fm.ID, "wrong", "enc-new", now)
+		if err != nil || ok {
+			t.Fatalf("expected CAS false on wrong old secret, ok=%v err=%v", ok, err)
+		}
+		ok, err = st.Forms().RotateCaptchaSecretEncrypted(ctx, fm.ID, "enc-old", "enc-new", now)
+		if err != nil || !ok {
+			t.Fatalf("expected CAS true on matching old secret, ok=%v err=%v", ok, err)
+		}
+
+		// Insert 3 submissions (including R&D, % wildcard, payloadHash/idempotencyKey, and same-timestamp tie-breaking) with maxSubmissions=3.
+		subA := &domain.FormSubmission{
+			ID: "01950000-0000-7000-8000-000000000001", SiteID: site.ID, FormID: fm.ID,
+			Status: domain.FormSubmissionStatusNew, Data: map[string]any{"dept": "R&D", "old_col": "v1"},
+			PayloadHash: "payload-hash-a", IdempotencyKey: "idem-a",
+			CreatedAt: now, UpdatedAt: now,
+		}
+		subB := &domain.FormSubmission{
+			ID: "01950000-0000-7000-8000-000000000002", SiteID: site.ID, FormID: fm.ID,
+			Status: domain.FormSubmissionStatusNew, Data: map[string]any{"dept": "100% legit"},
+			CreatedAt: now, UpdatedAt: now,
+		}
+		subC := &domain.FormSubmission{
+			ID: "01950000-0000-7000-8000-000000000003", SiteID: site.ID, FormID: fm.ID,
+			Status: domain.FormSubmissionStatusNew, Data: map[string]any{"dept": "Sales", "new_col": "v3"},
+			CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second),
+		}
+		for _, s := range []*domain.FormSubmission{subA, subB, subC} {
+			if err := st.Forms().CreateSubmission(ctx, s, nil, 3); err != nil {
+				t.Fatalf("CreateSubmission %s: %v", s.ID, err)
+			}
+		}
+
+		// Verify PayloadHash round-trips through FindSubmissionByIdempotencyKey on both SQLite and Postgres.
+		foundIdem, err := st.Forms().FindSubmissionByIdempotencyKey(ctx, fm.ID, "idem-a")
+		if err != nil || foundIdem.ID != subA.ID || foundIdem.PayloadHash != "payload-hash-a" {
+			t.Fatalf("FindSubmissionByIdempotencyKey mismatch: got %+v err=%v", foundIdem, err)
+		}
+
+		// 4th non-spam submission hits atomic maxSubmissions=3 cap.
+		subOver := &domain.FormSubmission{
+			ID: domain.NewID(), SiteID: site.ID, FormID: fm.ID,
+			Status: domain.FormSubmissionStatusNew, Data: map[string]any{"dept": "Overflow"},
+			CreatedAt: now.Add(2 * time.Second), UpdatedAt: now.Add(2 * time.Second),
+		}
+		if err := st.Forms().CreateSubmission(ctx, subOver, nil, 3); !errors.Is(err, store.ErrSubmissionLimitReached) {
+			t.Fatalf("expected ErrSubmissionLimitReached, got %v", err)
+		}
+
+		// Search parity: R&D, literal '%', NUL byte safety.
+		rdRes, err := st.Forms().ListSubmissions(ctx, store.FormSubmissionListQuery{SiteID: site.ID, FormID: fm.ID, Query: "R&D"})
+		if err != nil || len(rdRes.Submissions) != 1 || rdRes.Submissions[0].ID != subA.ID {
+			t.Fatalf("R&D search mismatch: len=%d err=%v", len(rdRes.Submissions), err)
+		}
+		pctRes, err := st.Forms().ListSubmissions(ctx, store.FormSubmissionListQuery{SiteID: site.ID, FormID: fm.ID, Query: "100%"})
+		if err != nil || len(pctRes.Submissions) != 1 || pctRes.Submissions[0].ID != subB.ID {
+			t.Fatalf("literal %% search mismatch: len=%d err=%v", len(pctRes.Submissions), err)
+		}
+		if _, err := st.Forms().ListSubmissions(ctx, store.FormSubmissionListQuery{SiteID: site.ID, FormID: fm.ID, Query: "bad\x00query"}); err != nil {
+			t.Fatalf("NUL search query should not error: %v", err)
+		}
+
+		// Keyset cursor tie-breaking on identical timestamps.
+		p1, err := st.Forms().ListSubmissions(ctx, store.FormSubmissionListQuery{SiteID: site.ID, FormID: fm.ID, Limit: 2})
+		if err != nil || len(p1.Submissions) != 2 || !p1.HasMore {
+			t.Fatalf("cursor page 1 failed: len=%d hasMore=%v err=%v", len(p1.Submissions), p1.HasMore, err)
+		}
+		cur, err := store.DecodeFormSubmissionCursor(p1.NextCursor)
+		if err != nil {
+			t.Fatalf("DecodeFormSubmissionCursor: %v", err)
+		}
+		p2, err := st.Forms().ListSubmissions(ctx, store.FormSubmissionListQuery{SiteID: site.ID, FormID: fm.ID, Limit: 2, Cursor: cur})
+		if err != nil || len(p2.Submissions) != 1 || p2.Submissions[0].ID != subA.ID {
+			t.Fatalf("cursor page 2 failed: len=%d err=%v", len(p2.Submissions), err)
+		}
+
+		// ListAllDiscoveredKeys finds both old_col and new_col.
+		keys, err := st.Forms().ListAllDiscoveredKeys(ctx, store.FormSubmissionListQuery{SiteID: site.ID, FormID: fm.ID})
+		if err != nil || len(keys) != 3 {
+			t.Fatalf("ListAllDiscoveredKeys expected 3 keys, got %v err=%v", keys, err)
+		}
+
+		// Bulk archive + delete.
+		n, err := st.Forms().BulkUpdateSubmissions(ctx, site.ID, fm.ID, []string{subA.ID, subB.ID}, store.FormBulkOpArchive, now)
+		if err != nil || n != 2 {
+			t.Fatalf("BulkUpdateSubmissions archive: n=%d err=%v", n, err)
+		}
+		n, err = st.Forms().BulkUpdateSubmissions(ctx, site.ID, fm.ID, []string{subA.ID}, store.FormBulkOpDelete, now)
+		if err != nil || n != 1 {
+			t.Fatalf("BulkUpdateSubmissions delete: n=%d err=%v", n, err)
+		}
+	})
 }

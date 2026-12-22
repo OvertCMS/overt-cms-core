@@ -64,6 +64,8 @@ var (
 	ErrSeatLimitExceeded      = fmt.Errorf("%w: user seat limit exceeded", ErrConflict)
 	// ErrForbidden indicates an atomic in-transaction authorization invariant failed (e.g. non-owner modifying an owner).
 	ErrForbidden = errors.New("store: forbidden")
+	// ErrSubmissionLimitReached indicates a form's maxSubmissions non-spam cap was reached atomically inside the insert tx.
+	ErrSubmissionLimitReached = fmt.Errorf("%w: form submission limit reached", ErrConflict)
 )
 
 func normalizeCursorTimestamp(raw string) (string, error) {
@@ -94,6 +96,7 @@ type Store interface {
 	Webhooks() WebhookStore
 	Outbox() OutboxStore
 	Leases() LeaseStore
+	Forms() FormStore
 }
 
 // BatchTxStore is an optional extension implemented by single-writer embedded stores
@@ -853,4 +856,98 @@ type LeaseStore interface {
 	Acquire(ctx context.Context, leaseName, holderID string, now time.Time, ttl time.Duration) (bool, error)
 	Renew(ctx context.Context, leaseName, holderID string, now time.Time, ttl time.Duration) (bool, error)
 	Release(ctx context.Context, leaseName, holderID string) error
+}
+
+// FormSubmissionCursor is an opaque keyset pagination cursor ordered by (created_at DESC, id DESC).
+type FormSubmissionCursor struct {
+	CreatedAt string `json:"c"`
+	ID        string `json:"i"`
+}
+
+// EncodeFormSubmissionCursor encodes a FormSubmissionCursor into URL-safe base64.
+func EncodeFormSubmissionCursor(createdAt time.Time, id string) string {
+	raw, _ := json.Marshal(FormSubmissionCursor{
+		CreatedAt: createdAt.UTC().Format(canonicalCursorTimeFormat),
+		ID:        id,
+	})
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// DecodeFormSubmissionCursor decodes and validates a FormSubmissionCursor token.
+func DecodeFormSubmissionCursor(token string) (*FormSubmissionCursor, error) {
+	if token == "" {
+		return nil, nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid form submission cursor encoding", ErrInvalidCursor)
+	}
+	var c FormSubmissionCursor
+	if err := json.Unmarshal(raw, &c); err != nil || c.CreatedAt == "" || c.ID == "" {
+		return nil, fmt.Errorf("%w: malformed form submission cursor", ErrInvalidCursor)
+	}
+	norm, err := normalizeCursorTimestamp(c.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	c.CreatedAt = norm
+	return &c, nil
+}
+
+// FormSubmissionListQuery configures keyset-paginated form submission queries.
+type FormSubmissionListQuery struct {
+	SiteID  string
+	FormID  string
+	Status  string
+	Starred *bool
+	Query   string
+	From    *time.Time
+	To      *time.Time
+	Limit   int
+	Cursor  *FormSubmissionCursor
+}
+
+// FormSubmissionListResult holds one keyset-paginated page of form submissions.
+type FormSubmissionListResult struct {
+	Submissions []domain.FormSubmission
+	NextCursor  string
+	HasMore     bool
+}
+
+// FormBulkOp identifies an atomic bulk inbox mutation over a slice of submission IDs.
+type FormBulkOp string
+
+const (
+	FormBulkOpMarkNew  FormBulkOp = "mark_new"
+	FormBulkOpMarkRead FormBulkOp = "mark_read"
+	FormBulkOpMarkSpam FormBulkOp = "mark_spam"
+	FormBulkOpArchive  FormBulkOp = "archive"
+	FormBulkOpStar     FormBulkOp = "star"
+	FormBulkOpUnstar   FormBulkOp = "unstar"
+	FormBulkOpDelete   FormBulkOp = "delete"
+)
+
+// FormStore manages headless Form definitions and stored submissions.
+type FormStore interface {
+	CreateForm(ctx context.Context, form *domain.Form) error
+	GetFormByID(ctx context.Context, siteID, id string) (*domain.Form, error)
+	GetFormBySlug(ctx context.Context, siteID, slug string) (*domain.Form, error)
+	ListFormsBySite(ctx context.Context, siteID string) ([]domain.Form, error)
+	ListAllForms(ctx context.Context) ([]domain.Form, error)
+	RotateCaptchaSecretEncrypted(ctx context.Context, id, expectedOldEnc, newEnc string, now time.Time) (bool, error)
+	UpdateFormWithVersion(ctx context.Context, form *domain.Form, expectedVersion int64) error
+	DeleteForm(ctx context.Context, siteID, id string) error
+
+	CreateSubmission(ctx context.Context, sub *domain.FormSubmission, outbox *domain.OutboxEvent, maxSubmissions int64) error
+	FindRecentDuplicateSubmission(ctx context.Context, formID, dedupeHash string, since time.Time) (*domain.FormSubmission, error)
+	FindSubmissionByIdempotencyKey(ctx context.Context, formID, idempotencyKey string) (*domain.FormSubmission, error)
+	CountNonSpamSubmissions(ctx context.Context, formID string) (int64, error)
+	GetSubmissionByID(ctx context.Context, siteID, formID, id string) (*domain.FormSubmission, error)
+	ListSubmissions(ctx context.Context, query FormSubmissionListQuery) (FormSubmissionListResult, error)
+	UpdateSubmission(ctx context.Context, sub *domain.FormSubmission) error
+	DeleteSubmission(ctx context.Context, siteID, formID, id string) error
+	BulkUpdateSubmissions(ctx context.Context, siteID, formID string, ids []string, op FormBulkOp, now time.Time) (int64, error)
+	GetFormStats(ctx context.Context, siteID, formID string) (domain.FormSubmissionCounts, *time.Time, error)
+	ListDiscoveredKeys(ctx context.Context, siteID, formID string, sampleLimit int) ([]string, error)
+	ListAllDiscoveredKeys(ctx context.Context, query FormSubmissionListQuery) ([]string, error)
 }

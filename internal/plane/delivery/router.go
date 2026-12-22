@@ -678,6 +678,8 @@ func RegisterRoutes(r chi.Router, engine *core.Engine) {
 		mr.Use(httpx.OptionalDeliveryAPIKey(engine))
 		registerDeliveryMediaRoutes(mr, engine)
 	})
+	// Headless Form discovery & public submission ingestion (per-form CORS + rate-limiting).
+	registerDeliveryFormRoutes(r, engine)
 }
 
 func deliveryAllowedPostTypes(r *http.Request, engine *core.Engine) func(string) bool {

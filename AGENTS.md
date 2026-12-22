@@ -13,8 +13,8 @@
    - The HTTP planes (`internal/plane/*`) and MCP server (`internal/mcp/`) are thin protocol/auth adapters—never duplicate domain logic in transport handlers.
 
 3. **Strict 3-Plane Isolation (+ Optional Worker & Metrics):**
-   - **Delivery Plane (`/delivery/v1/...`, `/robots.txt`, `/sitemap.xml`, `/rss.xml`, `/llms.txt`, `/llms-full.txt`):** Read-only published content, visibility artifacts, redirects, media streaming (`OVERTCMS_MEDIA_MAX_CONCURRENT_STREAMS`), and single-entry signed preview tokens (`X-Preview-Token`, `Cache-Control: private, no-store`). Zero write endpoints; zero login/session/user/key endpoints.
-   - **Agent Plane (`/agent/v1/...`, `/mcp`, `/.well-known/agent-cms.json`, `/llms.txt`):** Scoped API keys only (`public_read`, `agent_read`, `agent_write`, `schema_admin`). Native Streamable HTTP MCP server exposing 14 `cms_*` tools. Zero human login, cookies/CSRF, interactive 2FA, or user/role management endpoints.
+   - **Delivery Plane (`/delivery/v1/...`, `/robots.txt`, `/sitemap.xml`, `/rss.xml`, `/llms.txt`, `/llms-full.txt`):** Read-only published content, visibility artifacts, redirects, media streaming (`OVERTCMS_MEDIA_MAX_CONCURRENT_STREAMS`), single-entry signed preview tokens (`X-Preview-Token`, `Cache-Control: private, no-store`), and public headless form submission endpoints (`/delivery/v1/forms/{slug}[/submissions]`). Zero login/session/user/key endpoints.
+   - **Agent Plane (`/agent/v1/...`, `/mcp`, `/.well-known/agent-cms.json`, `/llms.txt`):** Scoped API keys only (`public_read`, `agent_drafter`, `agent_publisher`, `schema_admin`). Native Streamable HTTP MCP server exposing 15 `cms_*` tools. Zero human login, cookies/CSRF, interactive 2FA, or user/role management endpoints.
    - **Admin Plane (`/admin-api/v1/...`):** Human auth (Argon2id + TOTP/WebAuthn 2FA + OIDC SSO + rotating HttpOnly refresh cookies + 5-role RBAC), invitations, API keys, webhooks, visibility, audit logs, kill switch, collab presence/locks, and authoring.
    - **Worker & Metrics:** Background outbox/webhook delivery, scheduled publishing, and resumable `schema_reindex_jobs` (`internal/worker/`); optional dedicated Prometheus listener on `OVERTCMS_METRICS_BIND` (`internal/metrics/`).
 
@@ -30,7 +30,7 @@
    internal/core/          # Authoritative domain engine and services
    internal/domain/        # Domain models, typed API errors (applied: false), visibility & audit types
    internal/mailer/        # Outbound SMTP client with TLS modes and verification
-   internal/mcp/           # Native Streamable HTTP MCP server (14 cms_* tools)
+   internal/mcp/           # Native Streamable HTTP MCP server (15 cms_* tools)
    internal/media/         # Pluggable storage (local, S3/R2), magic-byte sniffer, SSRF-safe sideloader
    internal/metrics/       # Prometheus metrics registry and dedicated listener
    internal/openapi/       # Hand-maintained OpenAPI 3.1 specs (delivery/agent/admin) + route-coverage test

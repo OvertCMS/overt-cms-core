@@ -57,6 +57,7 @@ func registerDiscoveryRoutes(r chi.Router, engine *core.Engine) {
 				Singletons:  "/agent/v1/singletons",
 				Operations:  "/agent/v1/operations",
 				Media:       "/agent/v1/media",
+				Forms:       "/agent/v1/forms",
 			},
 		})
 	})

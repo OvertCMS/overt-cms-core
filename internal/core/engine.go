@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strings"
 	"sync"
@@ -105,6 +106,9 @@ type Engine struct {
 	driftCacheOrder       []string
 	siteFPCacheMu         sync.RWMutex
 	siteFPCache           map[siteFPCacheKey]string
+	formCaptchaMu         sync.RWMutex
+	formCaptchaClient     *http.Client
+	formCaptchaVerifyURLs map[string]string
 }
 
 type siteFPCacheKey struct {

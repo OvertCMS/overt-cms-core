@@ -363,6 +363,7 @@ type RotateSecretsSummary struct {
 	TOTPSecretsRotated        int      `json:"totpSecretsRotated"`
 	PendingTOTPSecretsRotated int      `json:"pendingTotpSecretsRotated"`
 	WebhookSecretsRotated     int      `json:"webhookSecretsRotated"`
+	FormCaptchaSecretsRotated int      `json:"formCaptchaSecretsRotated,omitempty"`
 	AlreadyCurrent            int      `json:"alreadyCurrent"`
 	FailedCount               int      `json:"failedCount,omitempty"`
 	Errors                    []string `json:"errors,omitempty"`
@@ -475,6 +476,37 @@ func (e *Engine) RotateEncryptedSecrets(ctx context.Context) (*RotateSecretsSumm
 						recordRowErr(fmt.Sprintf("failed to persist rotated webhook headers for webhook %s", wh.ID), rotErr)
 					} else if rotated {
 						summary.WebhookSecretsRotated++
+					}
+				}
+			}
+		}
+	}
+
+	if e.store.Forms() != nil {
+		forms, fErr := e.store.Forms().ListAllForms(ctx)
+		if fErr != nil {
+			return summary, domain.ErrInternal("failed to list forms for secret rotation", fErr)
+		}
+		for _, fm := range forms {
+			if fm.CaptchaSecretEncrypted == "" {
+				continue
+			}
+			plain, usedPrev, decErr := e.decryptSecretWithFallback(fm.CaptchaSecretEncrypted)
+			switch {
+			case decErr != nil:
+				recordRowErr(fmt.Sprintf("failed to decrypt captcha secret for form %s", fm.ID), decErr)
+			case !usedPrev:
+				summary.AlreadyCurrent++
+			default:
+				newEnc, encErr := auth.EncryptSecret(plain, e.secretKey)
+				if encErr != nil {
+					recordRowErr(fmt.Sprintf("failed to re-encrypt captcha secret for form %s", fm.ID), encErr)
+				} else {
+					rotated, rotErr := e.store.Forms().RotateCaptchaSecretEncrypted(ctx, fm.ID, fm.CaptchaSecretEncrypted, newEnc, now)
+					if rotErr != nil {
+						recordRowErr(fmt.Sprintf("failed to persist rotated captcha secret for form %s", fm.ID), rotErr)
+					} else if rotated {
+						summary.FormCaptchaSecretsRotated++
 					}
 				}
 			}

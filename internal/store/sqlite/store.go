@@ -157,6 +157,7 @@ type Store struct {
 	webhooks      *webhookStore
 	outbox        *outboxStore
 	leases        *leaseStore
+	forms         *formStore
 }
 
 // Open opens a SQLite database at dsn, creating parent directories for file DBs
@@ -339,6 +340,7 @@ func newSQLiteStore(writeDB, readDB *sql.DB) *Store {
 	s.webhooks = &webhookStore{dbPools: pools}
 	s.outbox = &outboxStore{dbPools: pools}
 	s.leases = &leaseStore{dbPools: pools}
+	s.forms = &formStore{dbPools: pools}
 	return s
 }
 
@@ -535,6 +537,10 @@ func (s *Store) Outbox() store.OutboxStore {
 
 func (s *Store) Leases() store.LeaseStore {
 	return s.leases
+}
+
+func (s *Store) Forms() store.FormStore {
+	return s.forms
 }
 
 // Migrate idempotently applies all embedded SQLite migrations tracked in schema_migrations

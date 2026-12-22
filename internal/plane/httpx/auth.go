@@ -536,7 +536,7 @@ func CheckAgentPostType(r *http.Request, postType, access string) error {
 
 // CheckAgentWriteAllowed verifies site agent_writes_paused kill switch AND per-key daily write cap.
 func CheckAgentWriteAllowed(r *http.Request, engine *core.Engine, countDailyWrite bool) error {
-	site, err := engine.GetDefaultSite(r.Context())
+	site, err := engine.GetSite(r.Context(), ResolveSiteSlug(r, engine))
 	if err != nil {
 		return err
 	}

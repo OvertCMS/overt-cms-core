@@ -48,6 +48,7 @@ type DiscoveryEndpoints struct {
 	Singletons  string `json:"singletons"`
 	Operations  string `json:"operations"`
 	Media       string `json:"media"`
+	Forms       string `json:"forms"`
 }
 
 // agentUpdateSiteInput restricts Agent Plane site updates strictly to editorial/config fields.
@@ -153,6 +154,7 @@ func RegisterRoutes(r chi.Router, engine *core.Engine) {
 			registerAgentInfoRoutes(std, engine)  // routes_discovery.go
 			registerSchemaReadRoutes(std, engine) // routes_schema.go
 			registerSiteReadRoutes(std, engine)   // routes_site.go
+			registerFormReadRoutes(std, engine)   // routes_forms.go
 
 			// Site and schema mutations.
 			std.Group(func(sw chi.Router) {
@@ -161,6 +163,7 @@ func RegisterRoutes(r chi.Router, engine *core.Engine) {
 
 				registerSiteWriteRoutes(sw, engine)   // routes_site.go
 				registerSchemaWriteRoutes(sw, engine) // routes_schema.go
+				registerFormWriteRoutes(sw, engine)   // routes_forms.go
 			})
 
 			// Entry, Reference Options, Batch, Singleton, Operations, and standard Media routes with

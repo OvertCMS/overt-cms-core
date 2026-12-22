@@ -39,6 +39,10 @@
     {
       "name": "Meta",
       "description": "API description."
+    },
+    {
+      "name": "Forms",
+      "description": "Headless public form discovery and submission ingestion."
     }
   ],
   "paths": {
@@ -899,6 +903,286 @@
         },
         "security": []
       }
+    },
+    "/delivery/v1/forms/{slug}": {
+      "get": {
+        "operationId": "deliveryGetForm",
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Get public form metadata",
+        "description": "Returns public form settings, optional field hints, CAPTCHA site key, and a stateless HMAC-signed submitToken for anti-spam timing checks.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Form slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public form metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "options": {
+        "operationId": "deliveryOptionsForm",
+        "tags": [
+          "Forms"
+        ],
+        "summary": "CORS preflight for form metadata",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Form slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Preflight accepted"
+          },
+          "403": {
+            "description": "Origin not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/delivery/v1/forms/{slug}/submissions": {
+      "post": {
+        "operationId": "deliverySubmitForm",
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Submit a headless form",
+        "description": "Accepts application/json, application/x-www-form-urlencoded, or text-only multipart/form-data submissions (64 KiB cap) with rate-limiting, honeypot/time-trap spam screening, deduplication, and optional webhooks.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Form slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional idempotency key to prevent duplicate submissions.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-OvertCMS-Visitor-IP",
+            "in": "header",
+            "description": "Optional end-user IP forwarded by an authenticated server-side proxy.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Duplicate / idempotent replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Submission stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "303": {
+            "description": "Redirect for native HTML form submissions when redirectUrl is configured"
+          },
+          "403": {
+            "description": "Form paused/closed or origin disallowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Submission exceeds 64 KiB limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation or CAPTCHA failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key required for this form",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency-Key reused with a different payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Content-Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CAPTCHA service unavailable or not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "options": {
+        "operationId": "deliveryOptionsFormSubmissions",
+        "tags": [
+          "Forms"
+        ],
+        "summary": "CORS preflight for form submission endpoint",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Form slug.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Preflight accepted"
+          },
+          "403": {
+            "description": "Origin not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1209,6 +1493,97 @@
           "code",
           "message"
         ]
+      },
+      "FormField": {
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "textarea",
+              "email",
+              "url",
+              "tel",
+              "number",
+              "boolean",
+              "date",
+              "select",
+              "multi_select",
+              "json"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PublicForm": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "closed"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormField"
+            }
+          },
+          "strictFields": {
+            "type": "boolean"
+          },
+          "honeypotField": {
+            "type": "string"
+          },
+          "minSubmitMs": {
+            "type": "integer"
+          },
+          "captchaProvider": {
+            "type": "string"
+          },
+          "captchaSiteKey": {
+            "type": "string"
+          },
+          "successMessage": {
+            "type": "string"
+          },
+          "submitToken": {
+            "type": "string"
+          }
+        }
       }
     },
     "responses": {

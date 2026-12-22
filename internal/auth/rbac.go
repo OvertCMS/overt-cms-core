@@ -27,6 +27,11 @@ const (
 	CapSchemaRead   = "schema:read"
 	CapSchemaManage = "schema:manage"
 
+	CapFormRead             = "form:read"
+	CapFormManage           = "form:manage"
+	CapFormSubmissionRead   = "form_submission:read"
+	CapFormSubmissionManage = "form_submission:manage"
+
 	CapAPIKeyManage = "api_key:manage"
 	CapUserManage   = "user:manage"
 	CapAuditRead    = "audit:read"
@@ -44,80 +49,99 @@ const (
 
 // API Key Scope constants.
 const (
-	ScopeDeliveryRead   = "delivery:read"
-	ScopeSchemaRead     = "schema:read"
-	ScopeSchemaWrite    = "schema:write"
-	ScopeSiteRead       = "site:read"
-	ScopeSiteWrite      = "site:write"
-	ScopeEntriesRead    = "entries:read"
-	ScopeEntriesWrite   = "entries:write"
-	ScopeEntriesPublish = "entries:publish"
-	ScopeEntriesDelete  = "entries:delete"
-	ScopeMediaRead      = "media:read"
-	ScopeMediaWrite     = "media:write"
-	ScopeMediaDelete    = "media:delete"
+	ScopeDeliveryRead        = "delivery:read"
+	ScopeSchemaRead          = "schema:read"
+	ScopeSchemaWrite         = "schema:write"
+	ScopeSiteRead            = "site:read"
+	ScopeSiteWrite           = "site:write"
+	ScopeEntriesRead         = "entries:read"
+	ScopeEntriesWrite        = "entries:write"
+	ScopeEntriesPublish      = "entries:publish"
+	ScopeEntriesDelete       = "entries:delete"
+	ScopeMediaRead           = "media:read"
+	ScopeMediaWrite          = "media:write"
+	ScopeMediaDelete         = "media:delete"
+	ScopeFormsRead           = "forms:read"
+	ScopeFormsWrite          = "forms:write"
+	ScopeFormsSubmit         = "forms:submit"
+	ScopeFormSubmissionsRead = "form_submissions:read"
 )
 
 var roleCapabilities = map[string]map[string]bool{
 	RoleOwner: {
-		CapEntryRead:    true,
-		CapEntryCreate:  true,
-		CapEntryEditOwn: true,
-		CapEntryEditAll: true,
-		CapEntryPublish: true,
-		CapEntryDelete:  true,
-		CapMediaRead:    true,
-		CapMediaUpload:  true,
-		CapMediaDelete:  true,
-		CapSchemaRead:   true,
-		CapSchemaManage: true,
-		CapAPIKeyManage: true,
-		CapUserManage:   true,
-		CapAuditRead:    true,
-		CapSiteManage:   true,
-		CapOrgManage:    true,
+		CapEntryRead:            true,
+		CapEntryCreate:          true,
+		CapEntryEditOwn:         true,
+		CapEntryEditAll:         true,
+		CapEntryPublish:         true,
+		CapEntryDelete:          true,
+		CapMediaRead:            true,
+		CapMediaUpload:          true,
+		CapMediaDelete:          true,
+		CapSchemaRead:           true,
+		CapSchemaManage:         true,
+		CapFormRead:             true,
+		CapFormManage:           true,
+		CapFormSubmissionRead:   true,
+		CapFormSubmissionManage: true,
+		CapAPIKeyManage:         true,
+		CapUserManage:           true,
+		CapAuditRead:            true,
+		CapSiteManage:           true,
+		CapOrgManage:            true,
 	},
 	RoleAdmin: {
-		CapEntryRead:    true,
-		CapEntryCreate:  true,
-		CapEntryEditOwn: true,
-		CapEntryEditAll: true,
-		CapEntryPublish: true,
-		CapEntryDelete:  true,
-		CapMediaRead:    true,
-		CapMediaUpload:  true,
-		CapMediaDelete:  true,
-		CapSchemaRead:   true,
-		CapSchemaManage: true,
-		CapAPIKeyManage: true,
-		CapUserManage:   true,
-		CapAuditRead:    true,
-		CapSiteManage:   true,
+		CapEntryRead:            true,
+		CapEntryCreate:          true,
+		CapEntryEditOwn:         true,
+		CapEntryEditAll:         true,
+		CapEntryPublish:         true,
+		CapEntryDelete:          true,
+		CapMediaRead:            true,
+		CapMediaUpload:          true,
+		CapMediaDelete:          true,
+		CapSchemaRead:           true,
+		CapSchemaManage:         true,
+		CapFormRead:             true,
+		CapFormManage:           true,
+		CapFormSubmissionRead:   true,
+		CapFormSubmissionManage: true,
+		CapAPIKeyManage:         true,
+		CapUserManage:           true,
+		CapAuditRead:            true,
+		CapSiteManage:           true,
 	},
 	RoleEditor: {
-		CapEntryRead:    true,
-		CapEntryCreate:  true,
-		CapEntryEditOwn: true,
-		CapEntryEditAll: true,
-		CapEntryPublish: true,
-		CapEntryDelete:  true,
-		CapMediaRead:    true,
-		CapMediaUpload:  true,
-		CapMediaDelete:  true,
-		CapSchemaRead:   true,
+		CapEntryRead:            true,
+		CapEntryCreate:          true,
+		CapEntryEditOwn:         true,
+		CapEntryEditAll:         true,
+		CapEntryPublish:         true,
+		CapEntryDelete:          true,
+		CapMediaRead:            true,
+		CapMediaUpload:          true,
+		CapMediaDelete:          true,
+		CapSchemaRead:           true,
+		CapFormRead:             true,
+		CapFormSubmissionRead:   true,
+		CapFormSubmissionManage: true,
 	},
 	RoleWriter: {
-		CapEntryRead:    true,
-		CapEntryCreate:  true,
-		CapEntryEditOwn: true,
-		CapMediaRead:    true,
-		CapMediaUpload:  true,
-		CapSchemaRead:   true,
+		CapEntryRead:          true,
+		CapEntryCreate:        true,
+		CapEntryEditOwn:       true,
+		CapMediaRead:          true,
+		CapMediaUpload:        true,
+		CapSchemaRead:         true,
+		CapFormRead:           true,
+		CapFormSubmissionRead: true,
 	},
 	RoleViewer: {
-		CapEntryRead:  true,
-		CapMediaRead:  true,
-		CapSchemaRead: true,
+		CapEntryRead:          true,
+		CapMediaRead:          true,
+		CapSchemaRead:         true,
+		CapFormRead:           true,
+		CapFormSubmissionRead: true,
 	},
 }
 
@@ -137,6 +161,8 @@ var presetScopeMap = map[string][]string{
 		ScopeEntriesWrite,
 		ScopeMediaRead,
 		ScopeMediaWrite,
+		ScopeFormsRead,
+		ScopeFormsSubmit,
 	},
 	PresetAgentPublisher: {
 		ScopeDeliveryRead,
@@ -149,6 +175,8 @@ var presetScopeMap = map[string][]string{
 		ScopeMediaRead,
 		ScopeMediaWrite,
 		ScopeMediaDelete,
+		ScopeFormsRead,
+		ScopeFormsSubmit,
 	},
 	PresetSchemaAdmin: {
 		ScopeDeliveryRead,
@@ -163,6 +191,10 @@ var presetScopeMap = map[string][]string{
 		ScopeMediaRead,
 		ScopeMediaWrite,
 		ScopeMediaDelete,
+		ScopeFormsRead,
+		ScopeFormsWrite,
+		ScopeFormsSubmit,
+		ScopeFormSubmissionsRead,
 	},
 }
 
@@ -238,18 +270,22 @@ func IsValidPreset(preset string) bool {
 }
 
 var validAPIKeyScopes = map[string]bool{
-	ScopeDeliveryRead:   true,
-	ScopeSchemaRead:     true,
-	ScopeSchemaWrite:    true,
-	ScopeSiteRead:       true,
-	ScopeSiteWrite:      true,
-	ScopeEntriesRead:    true,
-	ScopeEntriesWrite:   true,
-	ScopeEntriesPublish: true,
-	ScopeEntriesDelete:  true,
-	ScopeMediaRead:      true,
-	ScopeMediaWrite:     true,
-	ScopeMediaDelete:    true,
+	ScopeDeliveryRead:        true,
+	ScopeSchemaRead:          true,
+	ScopeSchemaWrite:         true,
+	ScopeSiteRead:            true,
+	ScopeSiteWrite:           true,
+	ScopeEntriesRead:         true,
+	ScopeEntriesWrite:        true,
+	ScopeEntriesPublish:      true,
+	ScopeEntriesDelete:       true,
+	ScopeMediaRead:           true,
+	ScopeMediaWrite:          true,
+	ScopeMediaDelete:         true,
+	ScopeFormsRead:           true,
+	ScopeFormsWrite:          true,
+	ScopeFormsSubmit:         true,
+	ScopeFormSubmissionsRead: true,
 }
 
 // IsValidAPIKeyScope reports whether scope is one of the canonical API key scopes.
