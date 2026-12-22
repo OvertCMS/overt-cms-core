@@ -269,6 +269,9 @@ func (e *Engine) RefreshSession(ctx context.Context, refreshToken, ipAddress, us
 	if !sess.ExpiresAt.After(now) {
 		return nil, domain.ErrUnauthorizedCode("session_expired", "session has expired")
 	}
+	if strings.HasPrefix(sess.FamilyID, managedSSOFamilyPrefix) {
+		return nil, domain.ErrUnauthorizedCode("managed_sso_non_refreshable", "managed SSO sessions cannot be refreshed; reopen Admin from your control plane")
+	}
 
 	// Replay detection: reusing an unrevoked, unexpired already-rotated token compromises the entire session family!
 	if sess.State == domain.SessionStateRotated || sess.RotatedAt != nil {

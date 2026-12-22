@@ -1470,6 +1470,26 @@ func (u *userStore) RevokeSessionFamily(ctx context.Context, familyID string, re
 	return mapSQLiteErr(err)
 }
 
+func (u *userStore) RevokeSessionsByFamilyPrefix(ctx context.Context, familyPrefix string, revokedAt time.Time) (int64, error) {
+	if familyPrefix == "" {
+		return 0, nil
+	}
+	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(familyPrefix) + "%"
+	res, err := u.writer(qctx).ExecContext(qctx, `
+		UPDATE user_sessions
+		SET state = ?, revoked_at = ?
+		WHERE family_id LIKE ? ESCAPE '\' AND revoked_at IS NULL
+	`, domain.SessionStateRevoked, formatSQLiteTime(revokedAt), escaped)
+	if err != nil {
+		return 0, mapSQLiteErr(err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 func (u *userStore) RevokeAllUserSessions(ctx context.Context, userID string, revokedAt time.Time) error {
 	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
 	defer cancel()

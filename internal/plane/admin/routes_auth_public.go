@@ -335,6 +335,27 @@ func registerPublicAuthRoutes(r chi.Router, engine *core.Engine) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
 
+	r.Post("/admin-api/v1/auth/managed-sso/revoke", func(w http.ResponseWriter, r *http.Request) {
+		setNoStoreHeaders(w)
+		if !engine.Config().ManagedMode {
+			httpx.WriteError(w, domain.ErrNotFound("managed_sso_disabled", "managed cloud SSO is not enabled on this instance"))
+			return
+		}
+		var body struct {
+			Token string `json:"token"`
+		}
+		if err := httpx.DecodeJSON(w, r, &body); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		revoked, err := engine.RevokeManagedSSOSessions(r.Context(), body.Token)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"revoked": revoked})
+	})
+
 	r.Post("/admin-api/v1/invitations/accept", func(w http.ResponseWriter, r *http.Request) {
 		setNoStoreHeaders(w)
 		if err := httpx.VerifyPublicAuthOrigin(r, []string{engine.Config().WebAuthnRPOrigin}, engine.Config().CookieSecure); err != nil {

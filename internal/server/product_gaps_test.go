@@ -65,6 +65,7 @@ func TestManagedSSOHandoffSingleUseAndSecurity(t *testing.T) {
 	tok, err := auth.SignManagedSSOToken(auth.ManagedSSOClaims{
 		Email:         "org-admin@example.com",
 		FallbackEmail: "owner@example.com",
+		CloudUserID:   "cloud-user-admin-1",
 		JTI:           "jti-managed-sso-1",
 		IssuedAt:      now.Unix(),
 		ExpiresAt:     now.Add(60 * time.Second).Unix(),
@@ -83,10 +84,13 @@ func TestManagedSSOHandoffSingleUseAndSecurity(t *testing.T) {
 	if loc := rec.Header().Get("Location"); loc != "/admin" {
 		t.Fatalf("expected redirect to /admin, got %q", loc)
 	}
-	var accessCookie *http.Cookie
+	var accessCookie, refreshCookie *http.Cookie
 	for _, c := range rec.Result().Cookies() {
 		if c.Name == "overtcms_access" {
 			accessCookie = c
+		}
+		if c.Name == "overtcms_refresh" {
+			refreshCookie = c
 		}
 	}
 	if accessCookie == nil || accessCookie.Value == "" || !accessCookie.HttpOnly {
@@ -100,6 +104,57 @@ func TestManagedSSOHandoffSingleUseAndSecurity(t *testing.T) {
 	router.ServeHTTP(meRec, meReq)
 	if meRec.Code != http.StatusOK {
 		t.Fatalf("expected /auth/me 200 with SSO cookie, got %d (%s)", meRec.Code, meRec.Body.String())
+	}
+
+	// 1b. Managed SSO sessions MUST be non-refreshable (cannot extend to 30 days).
+	if refreshCookie != nil && refreshCookie.Value != "" {
+		refReq := httptest.NewRequest(http.MethodPost, "/admin-api/v1/auth/refresh", strings.NewReader(`{"refreshToken":"`+refreshCookie.Value+`"}`))
+		refReq.Header.Set("Content-Type", "application/json")
+		refRec := httptest.NewRecorder()
+		router.ServeHTTP(refRec, refReq)
+		if refRec.Code != http.StatusUnauthorized || !strings.Contains(refRec.Body.String(), "managed_sso_non_refreshable") {
+			t.Fatalf("expected 401 managed_sso_non_refreshable on refresh, got %d (%s)", refRec.Code, refRec.Body.String())
+		}
+	}
+
+	// 1c. Revoking the control-plane user's managed-SSO sessions MUST immediately invalidate
+	// their session while leaving the real owner's own password login session intact!
+	ownerLogin, err := engine.Login(ctx, core.LoginInput{
+		Email: "owner@example.com", Password: "StrongPass!2026",
+	})
+	if err != nil {
+		t.Fatalf("owner password login: %v", err)
+	}
+	revTok, err := auth.SignManagedSSORevokeToken(auth.ManagedSSOClaims{
+		CloudUserID: "cloud-user-admin-1",
+		Email:       "org-admin@example.com",
+		JTI:         "jti-managed-sso-revoke-1",
+		IssuedAt:    now.Unix(),
+		ExpiresAt:   now.Add(60 * time.Second).Unix(),
+	}, []byte(secretKey))
+	if err != nil {
+		t.Fatalf("sign revoke token: %v", err)
+	}
+	revReq := httptest.NewRequest(http.MethodPost, "/admin-api/v1/auth/managed-sso/revoke", strings.NewReader(`{"token":"`+revTok+`"}`))
+	revReq.Header.Set("Content-Type", "application/json")
+	revRec := httptest.NewRecorder()
+	router.ServeHTTP(revRec, revReq)
+	if revRec.Code != http.StatusOK {
+		t.Fatalf("managed-sso revoke failed: %d (%s)", revRec.Code, revRec.Body.String())
+	}
+	meAfterRevReq := httptest.NewRequest(http.MethodGet, "/admin-api/v1/auth/me", nil)
+	meAfterRevReq.AddCookie(accessCookie)
+	meAfterRevRec := httptest.NewRecorder()
+	router.ServeHTTP(meAfterRevRec, meAfterRevReq)
+	if meAfterRevRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected revoked managed-SSO session to return 401, got %d", meAfterRevRec.Code)
+	}
+	ownerMeReq := httptest.NewRequest(http.MethodGet, "/admin-api/v1/auth/me", nil)
+	ownerMeReq.Header.Set("Authorization", "Bearer "+ownerLogin.AccessToken)
+	ownerMeRec := httptest.NewRecorder()
+	router.ServeHTTP(ownerMeRec, ownerMeReq)
+	if ownerMeRec.Code != http.StatusOK {
+		t.Fatalf("expected real owner's normal session to remain active, got %d", ownerMeRec.Code)
 	}
 
 	// 2. Replaying the same single-use token must fail!

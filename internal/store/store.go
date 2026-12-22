@@ -666,6 +666,7 @@ type UserStore interface {
 	UpdateSessionMFAVerified(ctx context.Context, sessionID string, verifiedAt time.Time) error
 	RevokeSession(ctx context.Context, sessionID string, revokedAt time.Time) error
 	RevokeSessionFamily(ctx context.Context, familyID string, revokedAt time.Time) error
+	RevokeSessionsByFamilyPrefix(ctx context.Context, familyPrefix string, revokedAt time.Time) (int64, error)
 	RevokeAllUserSessions(ctx context.Context, userID string, revokedAt time.Time) error
 	RevokeOtherUserSessions(ctx context.Context, userID, keepSessionID string, revokedAt time.Time) error
 	DeleteExpiredSessions(ctx context.Context, before time.Time) (int64, error)

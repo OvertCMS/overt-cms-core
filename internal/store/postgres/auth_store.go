@@ -1539,6 +1539,42 @@ func (u *userStore) RevokeSessionFamily(ctx context.Context, familyID string, re
 	return tx.Commit(qctx)
 }
 
+func (u *userStore) RevokeSessionsByFamilyPrefix(ctx context.Context, familyPrefix string, revokedAt time.Time) (int64, error) {
+	if familyPrefix == "" {
+		return 0, nil
+	}
+	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	tx, err := u.pool.Begin(qctx)
+	if err != nil {
+		return 0, err
+	}
+	defer rollbackTx(qctx, tx)
+
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(familyPrefix) + "%"
+	if _, err := tx.Exec(qctx, `
+		SELECT id FROM users
+		WHERE id IN (SELECT DISTINCT user_id FROM user_sessions WHERE family_id LIKE $1 ESCAPE '\')
+		FOR UPDATE
+	`, escaped); err != nil {
+		return 0, mapPGErr(err)
+	}
+
+	tag, err := tx.Exec(qctx, `
+		UPDATE user_sessions
+		SET state = $1, revoked_at = $2
+		WHERE family_id LIKE $3 ESCAPE '\' AND revoked_at IS NULL
+	`, domain.SessionStateRevoked, revokedAt.UTC(), escaped)
+	if err != nil {
+		return 0, mapPGErr(err)
+	}
+	if err := tx.Commit(qctx); err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
 func (u *userStore) RevokeAllUserSessions(ctx context.Context, userID string, revokedAt time.Time) error {
 	qctx, cancel := withDefaultTimeout(ctx, 10*time.Second)
 	defer cancel()

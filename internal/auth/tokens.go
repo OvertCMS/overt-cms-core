@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -18,18 +19,21 @@ const (
 	// MinSecretKeyBytes enforces the RFC 7518 §3.2 minimum 256-bit (32-byte) key length for HS256.
 	MinSecretKeyBytes = 32
 
-	jwtIssuer             = "overtcms"
-	jwtAudienceAdmin      = "overtcms:admin"
-	jwtAudienceMFA        = "overtcms:mfa"
-	jwtAudienceManagedSSO = "overtcms:managed_sso"
+	jwtIssuer                   = "overtcms"
+	jwtAudienceAdmin            = "overtcms:admin"
+	jwtAudienceMFA              = "overtcms:mfa"
+	jwtAudienceManagedSSO       = "overtcms:managed_sso"
+	jwtAudienceManagedSSORevoke = "overtcms:managed_sso_revoke"
 
-	jwtTypAccess     = "at+jwt"
-	jwtTypMFA        = "mfa+jwt"
-	jwtTypManagedSSO = "msso+jwt"
+	jwtTypAccess           = "at+jwt"
+	jwtTypMFA              = "mfa+jwt"
+	jwtTypManagedSSO       = "msso+jwt"
+	jwtTypManagedSSORevoke = "mssorev+jwt"
 
-	tokenUseAccess       = "access"
-	tokenUseMFAChallenge = "mfa_challenge"
-	tokenUseManagedSSO   = "managed_sso"
+	tokenUseAccess           = "access"
+	tokenUseMFAChallenge     = "mfa_challenge"
+	tokenUseManagedSSO       = "managed_sso"
+	tokenUseManagedSSORevoke = "managed_sso_revoke"
 
 	managedSSOMaxLifetime = 2 * time.Minute
 
@@ -70,12 +74,13 @@ type accessJWTClaims struct {
 	jwt.RegisteredClaims
 }
 
-// ManagedSSOClaims are short-lived, single-use handoff claims issued by OvertCMS Cloud
-// (signed with the tenant's OVERTCMS_SECRET_KEY) to open the tenant's Admin UI without
+// ManagedSSOClaims are short-lived, single-use handoff claims issued by an external control plane
+// (signed with the instance's OVERTCMS_SECRET_KEY) to open the Admin UI without
 // re-entering the initial admin password.
 type ManagedSSOClaims struct {
 	Email         string `json:"email"`
 	FallbackEmail string `json:"fallbackEmail,omitempty"`
+	CloudUserID   string `json:"cloudUserId,omitempty"`
 	JTI           string `json:"jti"`
 	IssuedAt      int64  `json:"iat"`
 	NotBefore     int64  `json:"nbf,omitempty"`
@@ -86,6 +91,7 @@ type ManagedSSOClaims struct {
 type managedSSOJWTClaims struct {
 	Email         string `json:"email"`
 	FallbackEmail string `json:"fallbackEmail,omitempty"`
+	CloudUserID   string `json:"cloudUserId,omitempty"`
 	TokenUse      string `json:"use"`
 	jwt.RegisteredClaims
 }
@@ -351,6 +357,7 @@ func SignManagedSSOToken(claims ManagedSSOClaims, secretKey []byte) (string, err
 	wire := managedSSOJWTClaims{
 		Email:         claims.Email,
 		FallbackEmail: claims.FallbackEmail,
+		CloudUserID:   claims.CloudUserID,
 		TokenUse:      tokenUseManagedSSO,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    jwtIssuer,
@@ -390,10 +397,81 @@ func ParseManagedSSOTokenWithKeys(token string, primaryKey, previousKey []byte, 
 	out := &ManagedSSOClaims{
 		Email:         wire.Email,
 		FallbackEmail: wire.FallbackEmail,
+		CloudUserID:   wire.CloudUserID,
 		JTI:           wire.ID,
 		IssuedAt:      wire.IssuedAt.Unix(),
 		ExpiresAt:     wire.ExpiresAt.Unix(),
 		TokenUse:      wire.TokenUse,
+	}
+	if wire.NotBefore != nil {
+		out.NotBefore = wire.NotBefore.Unix()
+	}
+	return out, nil
+}
+
+// SignManagedSSORevokeToken signs a short-lived single-use HS256 JWT authorizing revocation
+// of all managed-SSO sessions scoped to a specific external control-plane user.
+func SignManagedSSORevokeToken(claims ManagedSSOClaims, secretKey []byte) (string, error) {
+	if err := validateSigningKey(secretKey); err != nil {
+		return "", err
+	}
+	if (strings.TrimSpace(claims.CloudUserID) == "" && strings.TrimSpace(claims.Email) == "") || claims.JTI == "" {
+		return "", errors.New("auth: managed sso revoke token requires cloudUserId or email, and jti")
+	}
+	nbf := claims.NotBefore
+	if nbf <= 0 && claims.IssuedAt > 0 {
+		nbf = claims.IssuedAt
+	}
+	sub := claims.CloudUserID
+	if sub == "" {
+		sub = claims.Email
+	}
+	wire := managedSSOJWTClaims{
+		Email:       claims.Email,
+		CloudUserID: claims.CloudUserID,
+		TokenUse:    tokenUseManagedSSORevoke,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    jwtIssuer,
+			Subject:   sub,
+			Audience:  jwt.ClaimStrings{jwtAudienceManagedSSORevoke},
+			ID:        claims.JTI,
+			IssuedAt:  numericDateIfPositive(claims.IssuedAt),
+			NotBefore: numericDateIfPositive(nbf),
+			ExpiresAt: numericDateIfPositive(claims.ExpiresAt),
+		},
+	}
+	return signHS256JWTWithHeader(wire, deriveTokenSigningKey(secretKey, tokenUseManagedSSORevoke), jwtTypManagedSSORevoke)
+}
+
+// ParseManagedSSORevokeTokenWithKeys validates a managed-SSO revocation JWT against primaryKey or previousKey.
+func ParseManagedSSORevokeTokenWithKeys(token string, primaryKey, previousKey []byte, now time.Time) (*ManagedSSOClaims, error) {
+	var wire managedSSOJWTClaims
+	if err := parseHS256JWTWithKeys(token, tokenUseManagedSSORevoke, jwtTypManagedSSORevoke, jwtAudienceManagedSSORevoke, primaryKey, previousKey, now, &wire); err != nil {
+		return nil, err
+	}
+	if wire.TokenUse != tokenUseManagedSSORevoke {
+		return nil, errors.New("auth: token is not a managed sso revoke token")
+	}
+	if (strings.TrimSpace(wire.CloudUserID) == "" && strings.TrimSpace(wire.Email) == "") || wire.ID == "" {
+		return nil, errors.New("auth: managed sso revoke token missing required claims")
+	}
+	if wire.ExpiresAt == nil || wire.ExpiresAt.Unix() <= now.UTC().Unix() {
+		return nil, errors.New("auth: managed sso revoke token expired")
+	}
+	if wire.IssuedAt == nil {
+		return nil, errors.New("auth: managed sso revoke token missing iat")
+	}
+	lifetime := wire.ExpiresAt.Sub(wire.IssuedAt.Time)
+	if lifetime <= 0 || lifetime > managedSSOMaxLifetime {
+		return nil, errors.New("auth: managed sso revoke token lifetime out of bounds")
+	}
+	out := &ManagedSSOClaims{
+		Email:       wire.Email,
+		CloudUserID: wire.CloudUserID,
+		JTI:         wire.ID,
+		IssuedAt:    wire.IssuedAt.Unix(),
+		ExpiresAt:   wire.ExpiresAt.Unix(),
+		TokenUse:    wire.TokenUse,
 	}
 	if wire.NotBefore != nil {
 		out.NotBefore = wire.NotBefore.Unix()
