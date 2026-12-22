@@ -55,6 +55,7 @@ type DeliveryListInput struct {
 	Include          []string
 	Limit            int
 	Cursor           string
+	IncludeDrafts    bool
 	AllowedPostTypes func(string) bool
 }
 
@@ -83,6 +84,7 @@ type DeliveryGetInput struct {
 	Depth            int
 	Include          []string
 	PreviewToken     string
+	IncludeDrafts    bool
 	AllowedPostTypes func(string) bool
 }
 
@@ -123,7 +125,11 @@ func (e *Engine) ListDeliveryEntries(ctx context.Context, siteSlug, postTypeSlug
 	if err != nil {
 		return nil, err
 	}
-	sortSpec, err := parseAndValidateSort(*pt, input.Sort, "publishedAt", true)
+	defaultSortField := "publishedAt"
+	if input.IncludeDrafts {
+		defaultSortField = "updatedAt"
+	}
+	sortSpec, err := parseAndValidateSort(*pt, input.Sort, defaultSortField, true)
 	if err != nil {
 		return nil, err
 	}
@@ -163,12 +169,19 @@ func (e *Engine) ListDeliveryEntries(ctx context.Context, siteSlug, postTypeSlug
 		cursor = c
 	}
 
+	statuses := []string{domain.EntryStatusPublished}
+	publishedOnly := true
+	if input.IncludeDrafts {
+		statuses = []string{domain.EntryStatusDraft, domain.EntryStatusPublished, domain.EntryStatusScheduled}
+		publishedOnly = false
+	}
+
 	res, err := e.store.Entries().List(ctx, store.EntryListQuery{
 		SiteID:        site.ID,
 		PostTypeID:    pt.ID,
 		PostTypeSlug:  pt.Slug,
-		Statuses:      []string{domain.EntryStatusPublished},
-		PublishedOnly: true,
+		Statuses:      statuses,
+		PublishedOnly: publishedOnly,
 		Locale:        strings.TrimSpace(input.Locale),
 		Filters:       filters,
 		Sort:          sortSpec,
@@ -199,9 +212,12 @@ func (e *Engine) ListDeliveryEntries(ctx context.Context, siteSlug, postTypeSlug
 	}
 
 	surrogateSet := map[string]struct{}{}
-	surrogateKeys := []string{"site:" + site.Slug, "type:" + pt.Slug}
+	var surrogateKeys []string
+	if !input.IncludeDrafts {
+		surrogateKeys = []string{"site:" + site.Slug, "type:" + pt.Slug}
+	}
 	addEntrySurrogate := func(id string) {
-		if id == "" {
+		if input.IncludeDrafts || id == "" {
 			return
 		}
 		if _, ok := surrogateSet[id]; !ok {
@@ -215,21 +231,21 @@ func (e *Engine) ListDeliveryEntries(ctx context.Context, siteSlug, postTypeSlug
 	// before fields filtering runs.
 	items := make([]DeliveryEntry, 0, len(res.Entries))
 	for _, entry := range res.Entries {
-		if entry.PublishedData == nil {
+		if !input.IncludeDrafts && entry.PublishedData == nil {
 			continue
 		}
 		addEntrySurrogate(entry.ID)
-		items = append(items, projectDeliveryEntry(entry, *pt, site.BaseURL, false, includeSet))
+		items = append(items, projectDeliveryEntry(entry, *pt, site.BaseURL, input.IncludeDrafts, includeSet))
 	}
 
 	if len(expandSet) > 0 && len(items) > 0 {
-		if err := e.expandDeliveryEntriesBatched(ctx, site.ID, site.BaseURL, items, *pt, ptBySlug, expandSet, depth, input.AllowedPostTypes, addEntrySurrogate); err != nil {
+		if err := e.expandDeliveryEntriesBatched(ctx, site.ID, site.BaseURL, items, *pt, ptBySlug, expandSet, depth, input.IncludeDrafts, input.AllowedPostTypes, addEntrySurrogate); err != nil {
 			return nil, err
 		}
 	}
 
 	if input.Tree && selfRefField != "" && len(items) > 0 {
-		if err := e.populateDeliveryTree(ctx, site.ID, site.BaseURL, *pt, ptBySlug, selfRefField, items, input.Locale, expandSet, depth, includeSet, sortSpec, input.AllowedPostTypes, addEntrySurrogate); err != nil {
+		if err := e.populateDeliveryTree(ctx, site.ID, site.BaseURL, *pt, ptBySlug, selfRefField, items, input.Locale, expandSet, depth, includeSet, sortSpec, input.IncludeDrafts, input.AllowedPostTypes, addEntrySurrogate); err != nil {
 			return nil, err
 		}
 	}
@@ -243,7 +259,10 @@ func (e *Engine) ListDeliveryEntries(ctx context.Context, siteSlug, postTypeSlug
 		NextCursor: res.NextCursor,
 		HasMore:    res.HasMore,
 	}
-	etag := computeDeliveryPayloadETag(resp)
+	etag := ""
+	if !input.IncludeDrafts {
+		etag = computeDeliveryPayloadETag(resp)
+	}
 
 	return &DeliveryListResult{
 		Response:      resp,
@@ -273,7 +292,8 @@ func (e *Engine) GetDeliveryEntry(ctx context.Context, siteSlug, postTypeSlug, i
 		isPreview bool
 	)
 
-	if previewToken != "" {
+	switch {
+	case previewToken != "":
 		entry, err = e.resolveEntry(ctx, site.ID, pt.Slug, idOrSlug, locale)
 		if err != nil {
 			// Do not leak whether a non-existent entry exists if preview token is invalid.
@@ -289,7 +309,16 @@ func (e *Engine) GetDeliveryEntry(ctx context.Context, siteSlug, postTypeSlug, i
 			return nil, domain.ErrNotFound("entry_not_found", fmt.Sprintf("entry %q not found in %q", idOrSlug, postTypeSlug))
 		}
 		isPreview = true
-	} else {
+	case input.IncludeDrafts:
+		entry, err = e.resolveEntry(ctx, site.ID, pt.Slug, idOrSlug, locale)
+		if err != nil {
+			return nil, err
+		}
+		if entry.Status == domain.EntryStatusTrashed || entry.Status == domain.EntryStatusArchived {
+			return nil, domain.ErrNotFound("entry_not_found", fmt.Sprintf("entry %q not found in %q", idOrSlug, postTypeSlug))
+		}
+		isPreview = true
+	default:
 		// Non-preview mode: resolve strictly among published entries so an unpublished draft
 		// in another locale can never shadow a live published entry with the same slug.
 		trimmed := strings.TrimSpace(idOrSlug)
@@ -352,7 +381,7 @@ func (e *Engine) GetDeliverySingleton(ctx context.Context, siteSlug, singletonSl
 
 	var statuses []string
 	publishedOnly := false
-	if strings.TrimSpace(input.PreviewToken) == "" {
+	if strings.TrimSpace(input.PreviewToken) == "" && !input.IncludeDrafts {
 		statuses = []string{domain.EntryStatusPublished}
 		publishedOnly = true
 	}
@@ -376,7 +405,8 @@ func (e *Engine) GetDeliverySingleton(ctx context.Context, siteSlug, singletonSl
 	entry := listRes.Entries[0]
 
 	isPreview := false
-	if strings.TrimSpace(input.PreviewToken) != "" {
+	switch {
+	case strings.TrimSpace(input.PreviewToken) != "":
 		if _, err := e.ResolvePreviewToken(ctx, site.ID, entry.ID, input.PreviewToken); err != nil {
 			return nil, err
 		}
@@ -384,7 +414,12 @@ func (e *Engine) GetDeliverySingleton(ctx context.Context, siteSlug, singletonSl
 			return nil, domain.ErrNotFound("entry_not_found", fmt.Sprintf("singleton %q not found for locale %q", singletonSlug, locale))
 		}
 		isPreview = true
-	} else if entry.Status != domain.EntryStatusPublished || entry.PublishedData == nil {
+	case input.IncludeDrafts:
+		if entry.Status == domain.EntryStatusTrashed || entry.Status == domain.EntryStatusArchived {
+			return nil, domain.ErrNotFound("entry_not_found", fmt.Sprintf("singleton %q not found for locale %q", singletonSlug, locale))
+		}
+		isPreview = true
+	case entry.Status != domain.EntryStatusPublished || entry.PublishedData == nil:
 		return nil, domain.ErrNotFound("entry_not_found", fmt.Sprintf("published singleton %q not found for locale %q", singletonSlug, locale))
 	}
 
@@ -486,7 +521,7 @@ func (e *Engine) buildSingleDeliveryResult(
 		for _, p := range allPTs {
 			ptBySlug[p.Slug] = p
 		}
-		if err := e.expandDeliveryEntriesBatched(ctx, site.ID, site.BaseURL, items, pt, ptBySlug, expandSet, depth, input.AllowedPostTypes, addEntrySurrogate); err != nil {
+		if err := e.expandDeliveryEntriesBatched(ctx, site.ID, site.BaseURL, items, pt, ptBySlug, expandSet, depth, isPreview, input.AllowedPostTypes, addEntrySurrogate); err != nil {
 			return nil, err
 		}
 	}
@@ -648,6 +683,7 @@ func (e *Engine) expandDeliveryEntriesBatched(
 	ptBySlug map[string]schema.PostType,
 	expandSet map[string]bool,
 	maxDepth int,
+	useDraft bool,
 	allowedPostTypes func(string) bool,
 	addSurrogate func(id string),
 ) error {
@@ -699,8 +735,11 @@ func (e *Engine) expandDeliveryEntriesBatched(
 			return domain.ErrInternal("failed to expand references (depth 1)", err)
 		}
 		for _, entry := range lvl1Raw {
-			// Delivery expansion MUST ONLY expose published entries permitted by allowedPostTypes!
-			if entry.Status == domain.EntryStatusPublished && entry.PublishedData != nil {
+			visible := entry.Status == domain.EntryStatusPublished && entry.PublishedData != nil
+			if useDraft {
+				visible = entry.Status != domain.EntryStatusTrashed && entry.Status != domain.EntryStatusArchived
+			}
+			if visible {
 				if allowedPostTypes == nil || allowedPostTypes(entry.PostTypeSlug) {
 					lvl1ByID[entry.ID] = entry
 				}
@@ -740,7 +779,11 @@ func (e *Engine) expandDeliveryEntriesBatched(
 			sort.Strings(tRefKeys)
 			for _, fk := range tRefKeys {
 				fDef := tRefs[fk]
-				for _, id := range extractRefIDsFromData(target.PublishedData[fk], fDef.Constraints.Multiple) {
+				srcData := target.PublishedData
+				if useDraft {
+					srcData = target.DraftData
+				}
+				for _, id := range extractRefIDsFromData(srcData[fk], fDef.Constraints.Multiple) {
 					if id == target.ID {
 						continue
 					}
@@ -764,7 +807,11 @@ func (e *Engine) expandDeliveryEntriesBatched(
 				return domain.ErrInternal("failed to expand references (depth 2)", err)
 			}
 			for _, entry := range lvl2Raw {
-				if entry.Status == domain.EntryStatusPublished && entry.PublishedData != nil {
+				visible := entry.Status == domain.EntryStatusPublished && entry.PublishedData != nil
+				if useDraft {
+					visible = entry.Status != domain.EntryStatusTrashed && entry.Status != domain.EntryStatusArchived
+				}
+				if visible {
 					if allowedPostTypes == nil || allowedPostTypes(entry.PostTypeSlug) {
 						lvl2ByID[entry.ID] = entry
 					}
@@ -799,7 +846,7 @@ func (e *Engine) expandDeliveryEntriesBatched(
 						continue
 					}
 					addSurrogate(target.ID)
-					proj := projectExpandedTarget(target, siteBaseURL, ptBySlug, lvl2ByID, maxDepth, ancestors, allowedPostTypes, addSurrogate)
+					proj := projectExpandedTarget(target, siteBaseURL, ptBySlug, lvl2ByID, maxDepth, useDraft, ancestors, allowedPostTypes, addSurrogate)
 					expandedSlice = append(expandedSlice, proj)
 				}
 				root.Data[fieldKey] = expandedSlice
@@ -808,7 +855,7 @@ func (e *Engine) expandDeliveryEntriesBatched(
 				if len(ids) == 1 && !ancestors[ids[0]] {
 					if target, ok := lvl1ByID[ids[0]]; ok && (allowedPostTypes == nil || allowedPostTypes(target.PostTypeSlug)) {
 						addSurrogate(target.ID)
-						root.Data[fieldKey] = projectExpandedTarget(target, siteBaseURL, ptBySlug, lvl2ByID, maxDepth, ancestors, allowedPostTypes, addSurrogate)
+						root.Data[fieldKey] = projectExpandedTarget(target, siteBaseURL, ptBySlug, lvl2ByID, maxDepth, useDraft, ancestors, allowedPostTypes, addSurrogate)
 					} else {
 						// Never leak raw unpublished/missing/disallowed target ID strings on expanded single references.
 						root.Data[fieldKey] = nil
@@ -828,12 +875,13 @@ func projectExpandedTarget(
 	ptBySlug map[string]schema.PostType,
 	lvl2ByID map[string]domain.Entry,
 	maxDepth int,
+	useDraft bool,
 	parentAncestors map[string]bool,
 	allowedPostTypes func(string) bool,
 	addSurrogate func(id string),
 ) DeliveryEntry {
 	tPT := ptBySlug[target.PostTypeSlug]
-	proj := projectDeliveryEntry(target, tPT, siteBaseURL, false, nil)
+	proj := projectDeliveryEntry(target, tPT, siteBaseURL, useDraft, nil)
 	if maxDepth < 2 {
 		return proj
 	}
@@ -868,7 +916,7 @@ func projectExpandedTarget(
 					continue
 				}
 				addSurrogate(t2.ID)
-				out = append(out, projectDeliveryEntry(t2, ptBySlug[t2.PostTypeSlug], siteBaseURL, false, nil))
+				out = append(out, projectDeliveryEntry(t2, ptBySlug[t2.PostTypeSlug], siteBaseURL, useDraft, nil))
 			}
 			proj.Data[fk] = out
 		} else {
@@ -876,7 +924,7 @@ func projectExpandedTarget(
 			if len(ids) == 1 && !ancestors[ids[0]] {
 				if t2, ok := lvl2ByID[ids[0]]; ok && (allowedPostTypes == nil || allowedPostTypes(t2.PostTypeSlug)) {
 					addSurrogate(t2.ID)
-					proj.Data[fk] = projectDeliveryEntry(t2, ptBySlug[t2.PostTypeSlug], siteBaseURL, false, nil)
+					proj.Data[fk] = projectDeliveryEntry(t2, ptBySlug[t2.PostTypeSlug], siteBaseURL, useDraft, nil)
 				} else {
 					proj.Data[fk] = nil
 				}
@@ -904,6 +952,7 @@ func (e *Engine) populateDeliveryTree(
 	expandDepth int,
 	includeSet map[string]bool,
 	sortSpec store.EntrySort,
+	useDraft bool,
 	allowedPostTypes func(string) bool,
 	addSurrogate func(id string),
 ) error {
@@ -939,12 +988,18 @@ func (e *Engine) populateDeliveryTree(
 				if remaining < limit {
 					limit = remaining
 				}
+				treeStatuses := []string{domain.EntryStatusPublished}
+				treePubOnly := true
+				if useDraft {
+					treeStatuses = []string{domain.EntryStatusDraft, domain.EntryStatusPublished, domain.EntryStatusScheduled}
+					treePubOnly = false
+				}
 				res, err := e.store.Entries().List(ctx, store.EntryListQuery{
 					SiteID:        siteID,
 					PostTypeID:    pt.ID,
 					PostTypeSlug:  pt.Slug,
-					Statuses:      []string{domain.EntryStatusPublished},
-					PublishedOnly: true,
+					Statuses:      treeStatuses,
+					PublishedOnly: treePubOnly,
 					Locale:        strings.TrimSpace(locale),
 					Filters: []store.EntryFilter{{
 						Field:     selfRefField,
@@ -969,14 +1024,18 @@ func (e *Engine) populateDeliveryTree(
 					if visited[child.ID] {
 						continue
 					}
-					pID, _ := child.PublishedData[selfRefField].(string)
+					childSrc := child.PublishedData
+					if useDraft {
+						childSrc = child.DraftData
+					}
+					pID, _ := childSrc[selfRefField].(string)
 					if pID == "" {
 						continue
 					}
 					visited[child.ID] = true
 					totalNodes++
 					addSurrogate(child.ID)
-					levelChildren = append(levelChildren, projectDeliveryEntry(child, pt, siteBaseURL, false, includeSet))
+					levelChildren = append(levelChildren, projectDeliveryEntry(child, pt, siteBaseURL, useDraft, includeSet))
 					levelParents = append(levelParents, pID)
 				}
 				if !res.HasMore || res.NextCursor == "" {
@@ -995,7 +1054,7 @@ func (e *Engine) populateDeliveryTree(
 		}
 
 		if len(expandSet) > 0 {
-			if err := e.expandDeliveryEntriesBatched(ctx, siteID, siteBaseURL, levelChildren, pt, ptBySlug, expandSet, expandDepth, allowedPostTypes, addSurrogate); err != nil {
+			if err := e.expandDeliveryEntriesBatched(ctx, siteID, siteBaseURL, levelChildren, pt, ptBySlug, expandSet, expandDepth, useDraft, allowedPostTypes, addSurrogate); err != nil {
 				return err
 			}
 		}

@@ -682,6 +682,64 @@ func RegisterRoutes(r chi.Router, engine *core.Engine) {
 	registerDeliveryFormRoutes(r, engine)
 }
 
+func authorizeDeliveryDraftPreview(r *http.Request, engine *core.Engine, siteSlug, postType string, q url.Values) (bool, func(string) bool, error) {
+	want := strings.EqualFold(strings.TrimSpace(r.Header.Get("X-OvertCMS-Preview")), "draft") ||
+		strings.EqualFold(strings.TrimSpace(q.Get("preview")), "draft")
+	if !want {
+		return false, nil, nil
+	}
+	key := httpx.APIKeyFromContext(r.Context())
+	if key == nil {
+		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+		if strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+			token := strings.TrimSpace(authHeader[7:])
+			if token != "" {
+				authenticated, err := engine.AuthenticateAPIKey(r.Context(), token, httpx.ClientIP(r))
+				if err != nil {
+					return false, nil, err
+				}
+				key = authenticated
+			}
+		}
+	}
+	if key == nil {
+		return false, nil, domain.ErrUnauthorizedCode("draft_preview_auth_required", "draft preview requires a valid site API key with entries:read scope")
+	}
+	site, err := engine.GetSite(r.Context(), siteSlug)
+	if err != nil {
+		return false, nil, err
+	}
+	if key.SiteID != site.ID {
+		return false, nil, domain.ErrForbidden("site_mismatch", "API key is not authorized for this site")
+	}
+	if key.Preset == auth.PresetPublicRead || !auth.APIKeyHasScope(key.Preset, key.Scopes, auth.ScopeEntriesRead) {
+		return false, nil, domain.ErrForbidden("insufficient_scope", "API key lacks required draft preview permission (entries:read on a non-public_read key)")
+	}
+	if !auth.APIKeyAllowsPostType(key.AllowedPostTypes, postType, "read") {
+		return false, nil, domain.ErrForbidden("post_type_not_allowed", "API key is not authorized to read this post type")
+	}
+	if _, err := engine.CheckAPIKeyRateLimit(r.Context(), key); err != nil {
+		return false, nil, err
+	}
+	var allowedFn func(string) bool
+	if len(key.AllowedPostTypes) > 0 {
+		allowed := key.AllowedPostTypes
+		allowedFn = func(pt string) bool {
+			return auth.APIKeyAllowsPostType(allowed, pt, "read")
+		}
+	}
+	return true, allowedFn, nil
+}
+
+func writeDeliveryDraftJSON(w http.ResponseWriter, payload any) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("X-OvertCMS-Preview", "draft")
+	addVaryHeader(w, "Authorization")
+	addVaryHeader(w, "X-OvertCMS-Preview")
+	httpx.WriteJSON(w, http.StatusOK, payload)
+}
+
 func deliveryAllowedPostTypes(r *http.Request, engine *core.Engine) func(string) bool {
 	if !engine.Config().DeliveryRequireAPIKey {
 		return nil
@@ -1270,6 +1328,29 @@ func registerDeliveryRoutes(r chi.Router, engine *core.Engine) {
 			writeDeliveryPreview(w, engine, res)
 			return
 		}
+		if includeDrafts, draftAllowed, err := authorizeDeliveryDraftPreview(r, engine, siteSlug, slug, q); err != nil {
+			httpx.WriteError(w, err)
+			return
+		} else if includeDrafts {
+			if draftAllowed != nil {
+				allowedPostTypes = draftAllowed
+			}
+			res, err := engine.GetDeliverySingleton(r.Context(), siteSlug, slug, core.DeliveryGetInput{
+				Locale:           q.Get("locale"),
+				Fields:           httpx.ParseCSV(q.Get("fields")),
+				Expand:           httpx.ParseCSV(q.Get("expand")),
+				Depth:            depth,
+				Include:          httpx.ParseCSV(q.Get("include")),
+				IncludeDrafts:    true,
+				AllowedPostTypes: allowedPostTypes,
+			})
+			if err != nil {
+				httpx.WriteError(w, err)
+				return
+			}
+			writeDeliveryDraftJSON(w, map[string]any{"entry": res.Entry, "preview": true})
+			return
+		}
 
 		serveCachedJSON(w, r, engine, siteSlug, entryQueryCacheSpec, []string{"site:" + siteSlug, "type:" + slug}, true, func() (any, string, []string, error) {
 			res, err := engine.GetDeliverySingleton(r.Context(), siteSlug, slug, core.DeliveryGetInput{
@@ -1329,6 +1410,35 @@ func registerDeliveryRoutes(r chi.Router, engine *core.Engine) {
 			return
 		}
 		allowedPostTypes := deliveryAllowedPostTypes(r, engine)
+		if includeDrafts, draftAllowed, err := authorizeDeliveryDraftPreview(r, engine, siteSlug, postType, q); err != nil {
+			httpx.WriteError(w, err)
+			return
+		} else if includeDrafts {
+			if draftAllowed != nil {
+				allowedPostTypes = draftAllowed
+			}
+			res, err := engine.ListDeliveryEntries(r.Context(), siteSlug, postType, core.DeliveryListInput{
+				Locale:           q.Get("locale"),
+				Filters:          filters,
+				Sort:             q.Get("sort"),
+				Fields:           httpx.ParseCSV(q.Get("fields")),
+				Expand:           httpx.ParseCSV(q.Get("expand")),
+				Depth:            depth,
+				Parent:           q.Get("parent"),
+				Tree:             tree,
+				Include:          httpx.ParseCSV(q.Get("include")),
+				Limit:            limit,
+				Cursor:           q.Get("cursor"),
+				IncludeDrafts:    true,
+				AllowedPostTypes: allowedPostTypes,
+			})
+			if err != nil {
+				httpx.WriteError(w, err)
+				return
+			}
+			writeDeliveryDraftJSON(w, res.Response)
+			return
+		}
 
 		serveCachedJSON(w, r, engine, siteSlug, collectionQueryCacheSpec, []string{"site:" + siteSlug, "type:" + postType}, false, func() (any, string, []string, error) {
 			res, err := engine.ListDeliveryEntries(r.Context(), siteSlug, postType, core.DeliveryListInput{
@@ -1388,6 +1498,29 @@ func registerDeliveryRoutes(r chi.Router, engine *core.Engine) {
 				return
 			}
 			writeDeliveryPreview(w, engine, res)
+			return
+		}
+		if includeDrafts, draftAllowed, err := authorizeDeliveryDraftPreview(r, engine, siteSlug, postType, q); err != nil {
+			httpx.WriteError(w, err)
+			return
+		} else if includeDrafts {
+			if draftAllowed != nil {
+				allowedPostTypes = draftAllowed
+			}
+			res, err := engine.GetDeliveryEntry(r.Context(), siteSlug, postType, idOrSlug, core.DeliveryGetInput{
+				Locale:           q.Get("locale"),
+				Fields:           httpx.ParseCSV(q.Get("fields")),
+				Expand:           httpx.ParseCSV(q.Get("expand")),
+				Depth:            depth,
+				Include:          httpx.ParseCSV(q.Get("include")),
+				IncludeDrafts:    true,
+				AllowedPostTypes: allowedPostTypes,
+			})
+			if err != nil {
+				httpx.WriteError(w, err)
+				return
+			}
+			writeDeliveryDraftJSON(w, map[string]any{"entry": res.Entry, "preview": true})
 			return
 		}
 

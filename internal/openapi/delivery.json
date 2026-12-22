@@ -163,6 +163,30 @@
               "type": "object",
               "additionalProperties": true
             }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "description": "Set to `draft` with an authenticated non-`public_read` site API key (`entries:read`) to read drafts alongside published entries (`Cache-Control: private, no-store`).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft"
+              ]
+            }
+          },
+          {
+            "name": "X-OvertCMS-Preview",
+            "in": "header",
+            "description": "Set to `draft` with an authenticated non-`public_read` site API key (`entries:read`) to read drafts alongside published entries (`Cache-Control: private, no-store`).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft"
+              ]
+            }
           }
         ],
         "responses": {
@@ -265,6 +289,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "description": "Set to `draft` with an authenticated non-`public_read` site API key (`entries:read`) to read the draft version (`Cache-Control: private, no-store`).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft"
+              ]
+            }
+          },
+          {
+            "name": "X-OvertCMS-Preview",
+            "in": "header",
+            "description": "Set to `draft` with an authenticated non-`public_read` site API key (`entries:read`) to read the draft version (`Cache-Control: private, no-store`).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft"
+              ]
+            }
           }
         ],
         "responses": {
@@ -357,6 +405,30 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "description": "Set to `draft` with an authenticated non-`public_read` site API key (`entries:read`) to read the draft version (`Cache-Control: private, no-store`).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft"
+              ]
+            }
+          },
+          {
+            "name": "X-OvertCMS-Preview",
+            "in": "header",
+            "description": "Set to `draft` with an authenticated non-`public_read` site API key (`entries:read`) to read the draft version (`Cache-Control: private, no-store`).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft"
+              ]
             }
           }
         ],
