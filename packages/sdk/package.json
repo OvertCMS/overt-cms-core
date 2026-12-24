@@ -1,6 +1,6 @@
 {
   "name": "@overtcms/sdk",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Official zero-dependency JavaScript & TypeScript SDK and CLI for OvertCMS (Delivery, Agent, Webhooks, Next.js, Astro, Media, and HTML utilities).",
   "type": "module",
   "sideEffects": false,

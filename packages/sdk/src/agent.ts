@@ -221,12 +221,11 @@ export interface FieldDefinition {
 }
 
 export interface PostTypeCapabilities {
-  create?: boolean;
-  update?: boolean;
+  draft?: boolean;
   publish?: boolean;
-  delete?: boolean;
   schedule?: boolean;
-  aiWritable?: boolean;
+  delete?: boolean;
+  localize?: boolean;
 }
 
 export interface ComponentDefinition {
@@ -1009,8 +1008,22 @@ export interface ListFormSubmissionsParams extends AgentRequestOptions {
   cursor?: string;
 }
 
+export interface FormSubmissionCounts {
+  new: number;
+  read: number;
+  spam: number;
+  archived: number;
+  starred: number;
+  total: number;
+}
+
 export interface ListFormSubmissionsResult {
+  form?: Form;
+  submissions: FormSubmission[];
+  /** Alias for `submissions` kept for compatibility with earlier SDK versions. */
   items: FormSubmission[];
+  counts?: FormSubmissionCounts;
+  discoveredKeys?: string[];
   nextCursor?: string;
   hasMore: boolean;
 }
@@ -2114,15 +2127,26 @@ export function createAgentClient<
         if (params?.cursor) {
           pairs.push(["cursor", params.cursor]);
         }
-        const res = await transport.request<ListFormSubmissionsResult>({
+        const res = await transport.request<
+          Partial<ListFormSubmissionsResult> & { submissions?: FormSubmission[]; items?: FormSubmission[] }
+        >({
           method: "GET",
           path: appendQuery(`/agent/v1/forms/${encodeURIComponent(slug)}/submissions`, pairs),
           headers: params?.headers,
           signal: params?.signal,
           timeoutMs: params?.timeoutMs,
         });
+        const submissions = Array.isArray(res.data?.submissions)
+          ? res.data.submissions
+          : Array.isArray(res.data?.items)
+            ? res.data.items
+            : [];
         return {
-          items: Array.isArray(res.data?.items) ? res.data.items : [],
+          form: res.data?.form,
+          submissions,
+          items: submissions,
+          counts: res.data?.counts,
+          discoveredKeys: Array.isArray(res.data?.discoveredKeys) ? res.data.discoveredKeys : undefined,
           nextCursor: res.data?.nextCursor || undefined,
           hasMore: Boolean(res.data?.hasMore),
         };

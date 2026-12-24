@@ -133,10 +133,19 @@ test("agent client manages forms and lists submissions", async () => {
         });
       }
       if (init?.method === "GET" && u.includes("/submissions")) {
-        return new Response(JSON.stringify({ items: [{ id: "sub1", siteId: "s1", formId: "f1", status: "new", starred: false, data: { email: "a@b.com" }, meta: {}, createdAt: "", updatedAt: "" }], hasMore: false }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({
+            form: { id: "f1", slug: "contact", name: "Contact", status: "active", fields: [], settings: {}, version: 1, siteId: "s1", createdAt: "", updatedAt: "" },
+            submissions: [{ id: "sub1", siteId: "s1", formId: "f1", status: "new", starred: false, data: { email: "a@b.com" }, meta: {}, createdAt: "", updatedAt: "" }],
+            counts: { new: 1, read: 0, spam: 0, archived: 0, starred: 0, total: 1 },
+            discoveredKeys: ["email"],
+            hasMore: false,
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
       }
       if (init?.method === "DELETE") {
         return new Response(JSON.stringify({ deleted: true, slug: "contact" }), {
@@ -160,7 +169,10 @@ test("agent client manages forms and lists submissions", async () => {
   const updated = await agent.forms.update("contact", { status: "paused" });
   assert.equal(updated.slug, "contact");
   const subs = await agent.forms.listSubmissions("contact", { status: "new", starred: true, limit: 25 });
+  assert.equal(subs.submissions.length, 1);
   assert.equal(subs.items.length, 1);
+  assert.equal(subs.counts?.total, 1);
+  assert.deepEqual(subs.discoveredKeys, ["email"]);
   assert.ok(requests.at(-1).url.includes("status=new"));
   assert.ok(requests.at(-1).url.includes("starred=true"));
   const del = await agent.forms.delete("contact");
