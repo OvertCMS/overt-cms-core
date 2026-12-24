@@ -96,8 +96,8 @@ describe("@overtcms/sdk/webhooks", () => {
     assert.equal(badTs.reason, "invalid_timestamp");
   });
 
-  it("verifies Web Standard Request objects and covers all 15 canonical events", async () => {
-    assert.equal(OVERTCMS_WEBHOOK_EVENTS.length, 15);
+  it("verifies Web Standard Request objects and covers all 19 canonical events", async () => {
+    assert.equal(OVERTCMS_WEBHOOK_EVENTS.length, 19);
     const secret = "whsec_request_test";
     const nowSec = 1_760_000_000;
     const rawBody = JSON.stringify({

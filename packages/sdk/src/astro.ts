@@ -69,6 +69,8 @@ export interface OvertCMSLoaderBaseOptions {
   depth?: number;
   /** Optional derived HTML projections to request. */
   include?: HTMLProjectionInclude[];
+  /** Request draft/unpublished entries via `X-OvertCMS-Preview: draft` (requires an authorized API key). */
+  draftPreview?: boolean;
   /** Optional rich_html field key to attach as Astro `rendered: { html, metadata: { headings } }`. */
   htmlField?: string;
   /** Which OvertCMS property to use as the Astro store ID (default: `"slug"`). */
@@ -207,6 +209,7 @@ export function overtcmsLoader(options: OvertCMSLoaderOptions): AstroLoader {
           expand: options.expand,
           depth: options.depth,
           include,
+          draftPreview: options.draftPreview,
         });
         if (single) {
           await upsertEntry(single.entry);
@@ -222,6 +225,7 @@ export function overtcmsLoader(options: OvertCMSLoaderOptions): AstroLoader {
           expand: colOpts.expand,
           depth: colOpts.depth,
           include,
+          draftPreview: colOpts.draftPreview,
           limit: colOpts.limit,
           maxPages: colOpts.maxPages,
         })) {

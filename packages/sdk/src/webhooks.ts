@@ -22,6 +22,10 @@ export const OVERTCMS_WEBHOOK_EVENTS = [
   "redirect.deleted",
   "media.created",
   "media.deleted",
+  "form.created",
+  "form.updated",
+  "form.deleted",
+  "form.submitted",
 ] as const;
 
 export type OvertCMSWebhookEventName = (typeof OVERTCMS_WEBHOOK_EVENTS)[number];
@@ -84,6 +88,23 @@ export interface MediaEventData {
   [key: string]: unknown;
 }
 
+export interface FormEventData {
+  slug?: string;
+  name?: string;
+  status?: string;
+  version?: number;
+  [key: string]: unknown;
+}
+
+export interface FormSubmittedEventData {
+  formId?: string;
+  formSlug?: string;
+  submissionId?: string;
+  status?: string;
+  data?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
 export interface WebhookTestEventData {
   test: boolean;
   siteSlug?: string;
@@ -108,6 +129,10 @@ export type OvertCMSWebhookEvent =
   | WebhookEnvelopeBase<"redirect.deleted", RedirectEventData>
   | WebhookEnvelopeBase<"media.created", MediaEventData>
   | WebhookEnvelopeBase<"media.deleted", MediaEventData>
+  | WebhookEnvelopeBase<"form.created", FormEventData>
+  | WebhookEnvelopeBase<"form.updated", FormEventData>
+  | WebhookEnvelopeBase<"form.deleted", FormEventData>
+  | WebhookEnvelopeBase<"form.submitted", FormSubmittedEventData>
   | WebhookEnvelopeBase<"webhook.test", WebhookTestEventData>;
 
 export interface VerifyWebhookSignatureOptions {

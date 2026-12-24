@@ -14,6 +14,13 @@ import type {
   CollectionSlugOf,
   FilterFieldValue,
   FilterInput,
+  Form,
+  FormField,
+  FormSettings,
+  FormSettingsPatch,
+  FormStatus,
+  FormSubmission,
+  FormSubmissionStatus,
   OvertFocalPoint,
   OvertSchema,
   Redirect,
@@ -76,6 +83,7 @@ export interface DiscoveryEndpoints {
   singletons: string;
   operations: string;
   media: string;
+  forms?: string;
 }
 
 export interface DiscoveryDocument {
@@ -971,6 +979,42 @@ export interface SmartUploadOptions extends AgentMutationOptions {
   multipartThresholdBytes?: number;
 }
 
+export interface CreateFormInput {
+  slug: string;
+  name: string;
+  description?: string;
+  status?: FormStatus | string;
+  fields?: FormField[];
+  settings?: FormSettings;
+  captchaSecret?: string;
+}
+
+export interface UpdateFormInput {
+  slug?: string;
+  name?: string;
+  description?: string;
+  status?: FormStatus | string;
+  fields?: FormField[];
+  settings?: FormSettingsPatch;
+  captchaSecret?: string;
+  clearCaptchaSecret?: boolean;
+  expectedVersion?: number;
+}
+
+export interface ListFormSubmissionsParams extends AgentRequestOptions {
+  status?: FormSubmissionStatus | string;
+  starred?: boolean;
+  q?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface ListFormSubmissionsResult {
+  items: FormSubmission[];
+  nextCursor?: string;
+  hasMore: boolean;
+}
+
 export interface AgentClientConfig extends BaseClientConfig {
   /** Optional site schema fingerprint sent via If-Schema-Fingerprint on mutating requests. */
   schemaFingerprint?: string;
@@ -1088,6 +1132,17 @@ export interface AgentClient<
     list(options?: AgentRequestOptions): Promise<Redirect[]>;
     create(input: CreateRedirectInput, options?: AgentMutationOptions): Promise<Redirect>;
     delete(id: string, options?: AgentMutationOptions): Promise<{ deleted: true; id: string }>;
+  };
+  forms: {
+    list(options?: AgentRequestOptions): Promise<Form[]>;
+    get(slug: string, options?: AgentRequestOptions): Promise<Form>;
+    create(input: CreateFormInput, options?: AgentMutationOptions): Promise<Form>;
+    update(slug: string, input: UpdateFormInput, options?: AgentMutationOptions): Promise<Form>;
+    delete(slug: string, options?: AgentMutationOptions): Promise<{ deleted: true; slug: string }>;
+    listSubmissions(
+      slug: string,
+      params?: ListFormSubmissionsParams,
+    ): Promise<ListFormSubmissionsResult>;
   };
   collection<K extends CollectionSlugOf<TSchema>>(
     slug: K,
@@ -1992,6 +2047,85 @@ export function createAgentClient<
           options,
         );
         return res.data;
+      },
+    },
+    forms: {
+      list: async (options) => {
+        const res = await transport.request<{ forms: Form[] }>({
+          method: "GET",
+          path: "/agent/v1/forms",
+          headers: options?.headers,
+          signal: options?.signal,
+          timeoutMs: options?.timeoutMs,
+        });
+        return Array.isArray(res.data?.forms) ? res.data.forms : [];
+      },
+      get: async (slug, options) => {
+        const res = await transport.request<{ form: Form }>({
+          method: "GET",
+          path: `/agent/v1/forms/${encodeURIComponent(slug)}`,
+          headers: options?.headers,
+          signal: options?.signal,
+          timeoutMs: options?.timeoutMs,
+        });
+        return res.data.form;
+      },
+      create: async (input, options) => {
+        const res = await mutate<{ form: Form }>(
+          "POST",
+          "/agent/v1/forms",
+          stripUndefined(input as unknown as Record<string, unknown>),
+          options,
+        );
+        return res.data.form;
+      },
+      update: async (slug, input, options) => {
+        const res = await mutate<{ form: Form }>(
+          "PATCH",
+          `/agent/v1/forms/${encodeURIComponent(slug)}`,
+          stripUndefined(input as unknown as Record<string, unknown>),
+          options,
+        );
+        return res.data.form;
+      },
+      delete: async (slug, options) => {
+        const res = await mutate<{ deleted: true; slug: string }>(
+          "DELETE",
+          `/agent/v1/forms/${encodeURIComponent(slug)}`,
+          undefined,
+          options,
+        );
+        return res.data;
+      },
+      listSubmissions: async (slug, params) => {
+        const pairs: Array<[string, string]> = [];
+        if (params?.status) {
+          pairs.push(["status", params.status]);
+        }
+        if (params?.starred !== undefined) {
+          pairs.push(["starred", params.starred ? "true" : "false"]);
+        }
+        if (params?.q) {
+          pairs.push(["q", params.q]);
+        }
+        if (params?.limit !== undefined) {
+          pairs.push(["limit", String(params.limit)]);
+        }
+        if (params?.cursor) {
+          pairs.push(["cursor", params.cursor]);
+        }
+        const res = await transport.request<ListFormSubmissionsResult>({
+          method: "GET",
+          path: appendQuery(`/agent/v1/forms/${encodeURIComponent(slug)}/submissions`, pairs),
+          headers: params?.headers,
+          signal: params?.signal,
+          timeoutMs: params?.timeoutMs,
+        });
+        return {
+          items: Array.isArray(res.data?.items) ? res.data.items : [],
+          nextCursor: res.data?.nextCursor || undefined,
+          hasMore: Boolean(res.data?.hasMore),
+        };
       },
     },
     collection: createCollectionClient as AgentClient<TSchema>["collection"],

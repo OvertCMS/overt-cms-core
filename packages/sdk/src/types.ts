@@ -335,6 +335,8 @@ export interface DeliveryListOptions<TData = Record<string, unknown>>
   tree?: boolean;
   limit?: number;
   cursor?: string;
+  /** Request draft/unpublished entries via `X-OvertCMS-Preview: draft` (requires an authorized API key). */
+  draftPreview?: boolean;
 }
 
 export interface DeliveryListAllOptions<TData = Record<string, unknown>>
@@ -355,6 +357,140 @@ export interface DeliveryGetOptions extends DeliveryRequestOptions {
   depth?: number;
   include?: HTMLProjectionInclude[];
   previewToken?: string;
+  /** Request draft/unpublished entry via `X-OvertCMS-Preview: draft` (requires an authorized API key). */
+  draftPreview?: boolean;
+}
+
+export type FormStatus = "active" | "paused" | "closed";
+export type FormSubmissionStatus = "new" | "read" | "spam" | "archived";
+export type FormFieldType =
+  | "text"
+  | "textarea"
+  | "email"
+  | "url"
+  | "tel"
+  | "number"
+  | "boolean"
+  | "date"
+  | "select"
+  | "multi_select"
+  | "json";
+export type FormCaptchaProvider = "" | "turnstile" | "hcaptcha";
+
+export interface FormField {
+  key: string;
+  label?: string;
+  type?: FormFieldType | string;
+  required?: boolean;
+  hidden?: boolean;
+  options?: string[];
+}
+
+export interface FormSettings {
+  honeypotField?: string;
+  minSubmitMs?: number;
+  strictFields?: boolean;
+  allowedOrigins?: string[];
+  redirectUrl?: string;
+  successMessage?: string;
+  rateLimitPerMinute?: number;
+  maxSubmissions?: number;
+  storeRawIp?: boolean;
+  requireApiKey?: boolean;
+  notifyEmails?: string[];
+  captchaProvider?: FormCaptchaProvider | string;
+  captchaSiteKey?: string;
+}
+
+export type FormSettingsPatch = Partial<FormSettings>;
+
+export interface FormSubmissionCounts {
+  total: number;
+  new: number;
+  read: number;
+  spam: number;
+  archived: number;
+  starred: number;
+}
+
+export interface Form {
+  id: string;
+  siteId: string;
+  slug: string;
+  name: string;
+  description?: string;
+  status: FormStatus | string;
+  fields: FormField[];
+  settings: FormSettings;
+  hasCaptchaSecret?: boolean;
+  version: number;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+  submissionCounts?: FormSubmissionCounts;
+  lastSubmissionAt?: string;
+}
+
+export interface PublicForm {
+  slug: string;
+  name: string;
+  description?: string;
+  status: FormStatus | string;
+  fields: FormField[];
+  strictFields?: boolean;
+  honeypotField?: string;
+  minSubmitMs?: number;
+  captchaProvider?: FormCaptchaProvider | string;
+  captchaSiteKey?: string;
+  successMessage: string;
+  submitToken?: string;
+}
+
+export interface FormSubmissionMeta {
+  origin?: string;
+  referer?: string;
+  userAgent?: string;
+  pageUrl?: string;
+  locale?: string;
+  contentType?: string;
+  source?: string;
+  spamReason?: string;
+  idempotencyKey?: string;
+}
+
+export interface FormSubmission {
+  id: string;
+  siteId: string;
+  formId: string;
+  formSlug?: string;
+  status: FormSubmissionStatus | string;
+  starred: boolean;
+  data: Record<string, unknown>;
+  meta: FormSubmissionMeta;
+  ipHash?: string;
+  rawIp?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FormSubmitOptions extends DeliveryRequestOptions {
+  /** Optional deduplication key sent via `Idempotency-Key`. */
+  idempotencyKey?: string;
+  /** Optional original visitor IP forwarded by a server-side proxy via `X-OvertCMS-Visitor-IP`. */
+  visitorIp?: string;
+}
+
+export interface FormSubmitResult {
+  submission: {
+    id: string;
+    formSlug: string;
+    createdAt: string;
+  };
+  message: string;
+  duplicate: boolean;
+  redirectUrl?: string;
+  meta: DeliveryResponseMeta;
 }
 
 export type MediaAssetRef =

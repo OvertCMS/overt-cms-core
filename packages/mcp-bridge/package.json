@@ -1,6 +1,6 @@
 {
   "name": "@overtcms/mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-dependency stdio-to-Streamable-HTTP MCP bridge for local and self-hosted OvertCMS instances (Node.js and Bun).",
   "type": "module",
   "license": "Apache-2.0",

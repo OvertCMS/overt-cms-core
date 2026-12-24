@@ -9,7 +9,7 @@
 
 import readline from "node:readline";
 
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 const cliArg = process.argv[2];
 if (cliArg === "--version" || cliArg === "-v") {
   process.stdout.write(`${VERSION}\n`);
@@ -33,6 +33,7 @@ const rawUrl = (process.env.OVERTCMS_URL || "http://localhost:8080").trim().repl
 const mcpUrl = rawUrl.endsWith("/mcp") ? rawUrl : `${rawUrl}/mcp`;
 const apiKey = (process.env.OVERTCMS_API_KEY || process.env.OVERTCMS_TOKEN || "").trim();
 const siteSlug = (process.env.OVERTCMS_SITE || "").trim();
+let sessionId = "";
 
 const rl = readline.createInterface({
   input: process.stdin,
@@ -69,6 +70,9 @@ async function forwardMessage(line) {
   if (siteSlug) {
     headers["X-OvertCMS-Site"] = siteSlug;
   }
+  if (sessionId) {
+    headers["Mcp-Session-Id"] = sessionId;
+  }
 
   try {
     const res = await fetch(mcpUrl, {
@@ -76,6 +80,11 @@ async function forwardMessage(line) {
       headers,
       body: trimmed,
     });
+
+    const returnedSession = res.headers.get("mcp-session-id");
+    if (returnedSession && returnedSession.trim()) {
+      sessionId = returnedSession.trim();
+    }
 
     // JSON-RPC notification -> 202 Accepted with empty body (no stdout line emitted).
     if (res.status === 202 || res.status === 204) {
@@ -93,6 +102,18 @@ async function forwardMessage(line) {
             message: `OvertCMS MCP HTTP ${res.status}: ${text.slice(0, 400)}`,
           },
         });
+      }
+      return;
+    }
+
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (contentType.includes("text/event-stream")) {
+      for (const rawLine of text.split(/\r?\n/)) {
+        if (!rawLine.startsWith("data:")) continue;
+        const payload = rawLine.slice(5).trim();
+        if (payload && payload !== "[DONE]") {
+          process.stdout.write(`${payload}\n`);
+        }
       }
       return;
     }

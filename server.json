@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.overtcms/mcp",
   "title": "OvertCMS",
-  "description": "Create CMS projects, design schemas, publish content, manage SEO/llms.txt, and deploy live sites.",
-  "version": "0.3.0",
+  "description": "Create CMS projects, design schemas, publish content, manage forms, SEO/llms.txt, and deploy live sites.",
+  "version": "0.4.2",
   "websiteUrl": "https://overtcms.com",
   "icons": [
     {

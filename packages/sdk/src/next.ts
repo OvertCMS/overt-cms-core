@@ -191,7 +191,7 @@ export function createNextClient<
       idOrSlug: string,
       options?: DeliveryGetOptions,
     ): Promise<DeliveryConditionalSingleResult<TData>> {
-      const isPreview = Boolean(options?.previewToken?.trim());
+      const isPreview = Boolean(options?.previewToken?.trim() || options?.draftPreview);
       const merged = withCacheOptions(
         options,
         [tags.site(), tags.type(slug), tags.entry(slug, idOrSlug)],
@@ -206,14 +206,14 @@ export function createNextClient<
     return {
       slug: inner.slug,
       list: (options?: DeliveryListOptions<TData>): Promise<DeliveryListResult<TData>> =>
-        inner.list(withCacheOptions(options, [tags.site(), tags.type(slug)])),
+        inner.list(withCacheOptions(options, [tags.site(), tags.type(slug)], Boolean(options?.draftPreview))),
       listAll: (options?: DeliveryListAllOptions<TData>): AsyncGenerator<OvertEntry<TData>, void, undefined> =>
-        inner.listAll(withCacheOptions(options, [tags.site(), tags.type(slug)])),
+        inner.listAll(withCacheOptions(options, [tags.site(), tags.type(slug)], Boolean(options?.draftPreview))),
       tree: (options?: DeliveryTreeOptions<TData>): Promise<DeliveryListResult<TData>> =>
-        inner.tree(withCacheOptions(options, [tags.site(), tags.type(slug)])),
+        inner.tree(withCacheOptions(options, [tags.site(), tags.type(slug)], Boolean(options?.draftPreview))),
       get,
       getOrNull: (idOrSlug: string, options?: DeliveryGetOptions) => {
-        const isPreview = Boolean(options?.previewToken?.trim());
+        const isPreview = Boolean(options?.previewToken?.trim() || options?.draftPreview);
         return inner.getOrNull(
           idOrSlug,
           withCacheOptions(
@@ -240,7 +240,7 @@ export function createNextClient<
     async function get(
       options?: DeliveryGetOptions,
     ): Promise<DeliveryConditionalSingleResult<TData>> {
-      const isPreview = Boolean(options?.previewToken?.trim());
+      const isPreview = Boolean(options?.previewToken?.trim() || options?.draftPreview);
       const merged = withCacheOptions(
         options,
         [tags.site(), tags.singleton(slug), tags.type(slug)],
@@ -256,7 +256,7 @@ export function createNextClient<
       slug: inner.slug,
       get,
       getOrNull: (options?: DeliveryGetOptions) => {
-        const isPreview = Boolean(options?.previewToken?.trim());
+        const isPreview = Boolean(options?.previewToken?.trim() || options?.draftPreview);
         return inner.getOrNull(
           withCacheOptions(
             options,
@@ -298,6 +298,8 @@ export function createNextClient<
     llmsFullTxt: (options) =>
       baseClient.llmsFullTxt(withCacheOptions(options, [tags.site(), tags.visibility()])),
     mediaUrl: baseClient.mediaUrl,
+    getForm: (slug, options) => baseClient.getForm(slug, withCacheOptions(options, [tags.site()], true)),
+    submitForm: (slug, data, options) => baseClient.submitForm(slug, data, options),
     openApiSpec: (options) => baseClient.openApiSpec(withCacheOptions(options, [tags.site()])),
     health: (options) => baseClient.health(options),
     ready: (options) => baseClient.ready(options),

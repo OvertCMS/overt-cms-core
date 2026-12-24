@@ -12,6 +12,8 @@ const MAX_RETRY_DELAY_MS = 10_000;
 
 export const HEADER_SITE = "X-OvertCMS-Site";
 export const HEADER_PREVIEW_TOKEN = "X-Preview-Token";
+export const HEADER_PREVIEW_MODE = "X-OvertCMS-Preview";
+export const HEADER_VISITOR_IP = "X-OvertCMS-Visitor-IP";
 export const HEADER_IDEMPOTENCY_KEY = "Idempotency-Key";
 export const HEADER_IF_MATCH = "If-Match";
 export const HEADER_IF_NONE_MATCH = "If-None-Match";

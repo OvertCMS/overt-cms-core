@@ -1,5 +1,10 @@
 import { OvertCMSNotFoundError } from "./errors.js";
-import { HEADER_PREVIEW_TOKEN, HttpTransport } from "./http.js";
+import {
+  HEADER_PREVIEW_MODE,
+  HEADER_PREVIEW_TOKEN,
+  HEADER_VISITOR_IP,
+  HttpTransport,
+} from "./http.js";
 import { appendQuery, serializeFilterPairs } from "./query.js";
 import type {
   BaseClientConfig,
@@ -13,12 +18,15 @@ import type {
   DeliveryRequestOptions,
   DeliverySingleResult,
   DeliveryTreeOptions,
+  FormSubmitOptions,
+  FormSubmitResult,
   HealthStatus,
   MediaAssetRef,
   OvertCollectionResponse,
   OvertEntry,
   OvertSchema,
   OvertSingleResponse,
+  PublicForm,
   PublicSite,
   PublicVisibilityPayload,
   Redirect,
@@ -76,6 +84,12 @@ export interface DeliveryClient<
   llmsTxt(options?: DeliveryRequestOptions): Promise<string>;
   llmsFullTxt(options?: DeliveryRequestOptions): Promise<string>;
   mediaUrl(assetOrId: MediaAssetRef): string;
+  getForm(slug: string, options?: DeliveryRequestOptions): Promise<PublicForm>;
+  submitForm(
+    slug: string,
+    data: Record<string, unknown>,
+    options?: FormSubmitOptions,
+  ): Promise<FormSubmitResult>;
   openApiSpec(options?: DeliveryRequestOptions): Promise<Record<string, unknown>>;
   health(options?: DeliveryRequestOptions): Promise<HealthStatus>;
   ready(options?: DeliveryRequestOptions): Promise<HealthStatus>;
@@ -192,15 +206,22 @@ function buildDeliveryGetQuery(
   return pairs;
 }
 
-function mergePreviewHeader(
+function mergePreviewHeaders(
   baseHeaders: HeadersInit | undefined,
   previewToken: string | undefined,
+  draftPreview?: boolean,
 ): HeadersInit | undefined {
-  if (!previewToken || !previewToken.trim()) {
+  const hasToken = Boolean(previewToken && previewToken.trim());
+  if (!hasToken && !draftPreview) {
     return baseHeaders;
   }
   const headers = new Headers(baseHeaders);
-  headers.set(HEADER_PREVIEW_TOKEN, previewToken.trim());
+  if (hasToken && previewToken) {
+    headers.set(HEADER_PREVIEW_TOKEN, previewToken.trim());
+  }
+  if (draftPreview) {
+    headers.set(HEADER_PREVIEW_MODE, "draft");
+  }
   return headers;
 }
 
@@ -220,7 +241,7 @@ export function createClient<
       const res = await transport.request<OvertCollectionResponse<TData>>({
         method: "GET",
         path,
-        headers: options?.headers,
+        headers: mergePreviewHeaders(options?.headers, undefined, options?.draftPreview),
         ifNoneMatch: options?.ifNoneMatch,
         allowNotModified: Boolean(options?.ifNoneMatch),
         signal: options?.signal,
@@ -299,7 +320,7 @@ export function createClient<
       const res = await transport.request<OvertSingleResponse<TData>>({
         method: "GET",
         path,
-        headers: mergePreviewHeader(options?.headers, options?.previewToken),
+        headers: mergePreviewHeaders(options?.headers, options?.previewToken, options?.draftPreview),
         ifNoneMatch: options?.ifNoneMatch,
         allowNotModified: Boolean(options?.ifNoneMatch),
         signal: options?.signal,
@@ -377,7 +398,7 @@ export function createClient<
       const res = await transport.request<OvertSingleResponse<TData>>({
         method: "GET",
         path,
-        headers: mergePreviewHeader(options?.headers, options?.previewToken),
+        headers: mergePreviewHeaders(options?.headers, options?.previewToken, options?.draftPreview),
         ifNoneMatch: options?.ifNoneMatch,
         allowNotModified: Boolean(options?.ifNoneMatch),
         signal: options?.signal,
@@ -533,6 +554,48 @@ export function createClient<
       return res.data;
     },
     mediaUrl: (assetOrId: MediaAssetRef): string => buildMediaUrl(transport.baseUrl, assetOrId),
+    getForm: async (slug: string, options?: DeliveryRequestOptions): Promise<PublicForm> => {
+      const res = await transport.request<{ form: PublicForm }>({
+        method: "GET",
+        path: `/delivery/v1/forms/${encodeURIComponent(slug)}`,
+        headers: options?.headers,
+        ifNoneMatch: options?.ifNoneMatch,
+        signal: options?.signal,
+        fetchInit: options?.fetchInit,
+      });
+      return res.data.form;
+    },
+    submitForm: async (
+      slug: string,
+      data: Record<string, unknown>,
+      options?: FormSubmitOptions,
+    ): Promise<FormSubmitResult> => {
+      const headers = new Headers(options?.headers);
+      if (options?.visitorIp && options.visitorIp.trim()) {
+        headers.set(HEADER_VISITOR_IP, options.visitorIp.trim());
+      }
+      const res = await transport.request<{
+        submission: { id: string; formSlug: string; createdAt: string };
+        message: string;
+        duplicate: boolean;
+        redirectUrl?: string;
+      }>({
+        method: "POST",
+        path: `/delivery/v1/forms/${encodeURIComponent(slug)}/submissions`,
+        headers,
+        body: data,
+        idempotencyKey: options?.idempotencyKey,
+        signal: options?.signal,
+        fetchInit: options?.fetchInit,
+      });
+      return {
+        submission: res.data.submission,
+        message: res.data.message,
+        duplicate: Boolean(res.data.duplicate),
+        redirectUrl: res.data.redirectUrl,
+        meta: res.meta,
+      };
+    },
     openApiSpec: async (options?: DeliveryRequestOptions): Promise<Record<string, unknown>> => {
       const res = await transport.request<Record<string, unknown>>({
         method: "GET",
