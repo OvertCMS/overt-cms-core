@@ -26,3 +26,6 @@ coverage.html
 .idea/
 .vscode/
 *.swp
+
+AGENTS.md
+CLAUDE.md
