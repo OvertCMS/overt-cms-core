@@ -106,16 +106,60 @@ func TestManagedSSOHandoffSingleUseAndSecurity(t *testing.T) {
 		t.Fatalf("expected /auth/me 200 with SSO cookie, got %d (%s)", meRec.Code, meRec.Body.String())
 	}
 
-	// 1b. Managed SSO sessions MUST be non-refreshable (cannot extend to 30 days).
-	if refreshCookie != nil && refreshCookie.Value != "" {
-		refReq := httptest.NewRequest(http.MethodPost, "/admin-api/v1/auth/refresh", strings.NewReader(`{"refreshToken":"`+refreshCookie.Value+`"}`))
-		refReq.Header.Set("Content-Type", "application/json")
-		refRec := httptest.NewRecorder()
-		router.ServeHTTP(refRec, refReq)
-		if refRec.Code != http.StatusUnauthorized || !strings.Contains(refRec.Body.String(), "managed_sso_non_refreshable") {
-			t.Fatalf("expected 401 managed_sso_non_refreshable on refresh, got %d (%s)", refRec.Code, refRec.Body.String())
+	// Capture the initial session expiry from /auth/me to confirm refresh preserves the fixed ceiling.
+	var initialMe struct {
+		Session struct {
+			ExpiresAt time.Time `json:"expiresAt"`
+		} `json:"session"`
+	}
+	if err := json.Unmarshal(meRec.Body.Bytes(), &initialMe); err != nil {
+		t.Fatalf("decode initial /auth/me response: %v", err)
+	}
+
+	// 1b. Managed SSO sessions MUST rotate cleanly within their bounded RefreshTokenTTL ceiling
+	// (so users are not signed out when the 15-minute access token expires), without sliding ExpiresAt.
+	if refreshCookie == nil || refreshCookie.Value == "" {
+		t.Fatalf("expected HttpOnly overtcms_refresh cookie on managed SSO login")
+	}
+	refReq := httptest.NewRequest(http.MethodPost, "/admin-api/v1/auth/refresh", strings.NewReader(`{"refreshToken":"`+refreshCookie.Value+`"}`))
+	refReq.Header.Set("Content-Type", "application/json")
+	refRec := httptest.NewRecorder()
+	router.ServeHTTP(refRec, refReq)
+	if refRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK refreshing active managed SSO session, got %d (%s)", refRec.Code, refRec.Body.String())
+	}
+	var refreshedResp struct {
+		Session struct {
+			FamilyID  string    `json:"familyId"`
+			ExpiresAt time.Time `json:"expiresAt"`
+		} `json:"session"`
+	}
+	if err := json.Unmarshal(refRec.Body.Bytes(), &refreshedResp); err != nil {
+		t.Fatalf("decode refresh response: %v", err)
+	}
+	if !strings.HasPrefix(refreshedResp.Session.FamilyID, "msso:") {
+		t.Fatalf("expected rotated session to keep msso: family prefix, got %q", refreshedResp.Session.FamilyID)
+	}
+	if !initialMe.Session.ExpiresAt.IsZero() && !refreshedResp.Session.ExpiresAt.Equal(initialMe.Session.ExpiresAt) {
+		t.Fatalf("managed SSO refresh must preserve fixed ExpiresAt ceiling (%v), got %v", initialMe.Session.ExpiresAt, refreshedResp.Session.ExpiresAt)
+	}
+	var rotatedAccessCookie *http.Cookie
+	for _, c := range refRec.Result().Cookies() {
+		if c.Name == "overtcms_access" {
+			rotatedAccessCookie = c
 		}
 	}
+	if rotatedAccessCookie == nil || rotatedAccessCookie.Value == "" {
+		t.Fatalf("expected rotated overtcms_access cookie from refresh")
+	}
+	meAfterRefreshReq := httptest.NewRequest(http.MethodGet, "/admin-api/v1/auth/me", nil)
+	meAfterRefreshReq.AddCookie(rotatedAccessCookie)
+	meAfterRefreshRec := httptest.NewRecorder()
+	router.ServeHTTP(meAfterRefreshRec, meAfterRefreshReq)
+	if meAfterRefreshRec.Code != http.StatusOK {
+		t.Fatalf("expected /auth/me 200 with rotated SSO cookie, got %d (%s)", meAfterRefreshRec.Code, meAfterRefreshRec.Body.String())
+	}
+	accessCookie = rotatedAccessCookie
 
 	// 1c. Revoking the control-plane user's managed-SSO sessions MUST immediately invalidate
 	// their session while leaving the real owner's own password login session intact!

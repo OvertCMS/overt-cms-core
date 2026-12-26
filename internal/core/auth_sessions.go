@@ -269,9 +269,7 @@ func (e *Engine) RefreshSession(ctx context.Context, refreshToken, ipAddress, us
 	if !sess.ExpiresAt.After(now) {
 		return nil, domain.ErrUnauthorizedCode("session_expired", "session has expired")
 	}
-	if strings.HasPrefix(sess.FamilyID, managedSSOFamilyPrefix) {
-		return nil, domain.ErrUnauthorizedCode("managed_sso_non_refreshable", "managed SSO sessions cannot be refreshed; reopen Admin from your control plane")
-	}
+	isManagedSSO := strings.HasPrefix(sess.FamilyID, managedSSOFamilyPrefix)
 
 	// Replay detection: reusing an unrevoked, unexpired already-rotated token compromises the entire session family!
 	if sess.State == domain.SessionStateRotated || sess.RotatedAt != nil {
@@ -331,6 +329,11 @@ func (e *Engine) RefreshSession(ctx context.Context, refreshToken, ipAddress, us
 	if refreshTTL <= 0 {
 		refreshTTL = config.DefaultRefreshTokenTTL
 	}
+	expiresAt := now.Add(refreshTTL)
+	if isManagedSSO {
+		// Managed SSO sessions rotate within their original bounded TTL and never slide to 30 days.
+		expiresAt = sess.ExpiresAt
+	}
 	newSession := &domain.UserSession{
 		ID:               domain.NewID(),
 		UserID:           user.ID,
@@ -340,7 +343,7 @@ func (e *Engine) RefreshSession(ctx context.Context, refreshToken, ipAddress, us
 		MFAVerifiedAt:    sess.MFAVerifiedAt,
 		IPAddress:        ipAddress,
 		UserAgent:        userAgent,
-		ExpiresAt:        now.Add(refreshTTL),
+		ExpiresAt:        expiresAt,
 		CreatedAt:        now,
 	}
 
@@ -605,6 +608,9 @@ func (e *Engine) signAccessTokenForSession(user *domain.User, sess *domain.UserS
 		ttl = config.DefaultAccessTokenTTL
 	}
 	exp := now.Add(ttl)
+	if !sess.ExpiresAt.IsZero() && sess.ExpiresAt.Before(exp) {
+		exp = sess.ExpiresAt
+	}
 	var mfaUnix int64
 	if sess.MFAVerifiedAt != nil {
 		mfaUnix = sess.MFAVerifiedAt.UTC().Unix()

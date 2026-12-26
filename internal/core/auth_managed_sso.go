@@ -7,13 +7,13 @@ import (
 	"time"
 
 	"github.com/OvertCMS/overt-cms-core/internal/auth"
+	"github.com/OvertCMS/overt-cms-core/internal/config"
 	"github.com/OvertCMS/overt-cms-core/internal/domain"
 	"github.com/OvertCMS/overt-cms-core/internal/store"
 )
 
 const (
 	managedSSOFamilyPrefix = "msso:"
-	managedSSOSessionTTL   = 2 * time.Hour
 )
 
 func managedSSOSubjectTag(cloudUserID, email string) string {
@@ -163,6 +163,10 @@ func (e *Engine) issueManagedSSOSession(ctx context.Context, org *domain.Organiz
 	if err != nil {
 		return nil, domain.ErrInternal("failed to generate session token", err)
 	}
+	refreshTTL := e.cfg.RefreshTokenTTL
+	if refreshTTL <= 0 {
+		refreshTTL = config.DefaultRefreshTokenTTL
+	}
 	sess := &domain.UserSession{
 		ID:               domain.NewID(),
 		UserID:           user.ID,
@@ -171,7 +175,7 @@ func (e *Engine) issueManagedSSOSession(ctx context.Context, org *domain.Organiz
 		State:            domain.SessionStateActive,
 		IPAddress:        ip,
 		UserAgent:        ua,
-		ExpiresAt:        now.Add(managedSSOSessionTTL),
+		ExpiresAt:        now.Add(refreshTTL),
 		CreatedAt:        now,
 	}
 	if err := e.store.Users().CreateSession(ctx, sess); err != nil {
